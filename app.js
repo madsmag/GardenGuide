@@ -63,7 +63,7 @@ const LOGO=`<svg class="logo" width="32" height="32" viewBox="0 0 32 32" aria-hi
 /* ---------- State ---------- */
 const S={settings:null,beds:{},plantings:{},crops:{}};
 const nowM=new Date().getMonth();
-const ui={view:'have',bedPage:null,cropPage:null,cropDraft:null,year:new Date().getFullYear()+(nowM>=8?1:0),viewDay:null,sel:null,pid:null,form:null,editId:null,move:false,showDone:false,confirm:null,draft:null,setupStep:0,lastCrop:'',bedSetOpen:false,q:'',tdBusy:false,tdMsg:'',importData:null};
+const ui={view:'have',bedPage:null,cropPage:null,cropDraft:null,year:new Date().getFullYear()+(nowM>=8?1:0),viewDay:null,sel:null,pid:null,form:null,editId:null,move:false,showDone:false,confirm:null,draft:null,setupStep:0,lastCrop:'',bedSetOpen:false,q:'',tdBusy:false,pickingCrop:false,cropQ:'',selMode:false,tdMsg:'',importData:null};
 
 function ST(){return Object.assign({name:'Min køkkenhave',lastFrost:'05-15',places:['Vindueskarm']},S.settings||{})}
 const lastFrost=y=>`${y}-${ST().lastFrost||'05-15'}`;
@@ -277,7 +277,7 @@ function viewBed(){
   <button class="btn primary" data-act="start-add">+ Tilføj afgrøde</button></div>
   <div class="have">
   <section class="card plan-card">
-    <div class="plan-tools">${dayControl()}</div>
+    <div class="plan-tools">${dayControl()}<button class="btn small selbtn${ui.selMode?' on':''}" data-act="toggle-sel">${ui.selMode?'Færdig med at markere':'Træk for at markere'}</button></div>
     <div id="plan"></div>
     <div class="legend" id="legend"></div>
   </section>
@@ -286,7 +286,7 @@ function viewBed(){
 function renderPlan(){
   const el=$('#plan');if(!el)return;
   const single=ui.view==='bed';
-  el.className=single?'':(ui.move?'move overview':'overview');
+  el.className=single?(ui.selMode?'selmode':''):(ui.move?'move overview':'overview');
   el.innerHTML=svgGarden(single?[{...S.beds[ui.bedPage],id:ui.bedPage}]:bedsSorted(),single);
   const dl=$('#daylabel');
   if(dl)dl.innerHTML=`${single?'Bedet':'Haven'} d. <b>${fmtY(ui.viewDay)}</b> <span class="muted mono">· uge ${isoWeek(ui.viewDay)}</span>`;
@@ -329,7 +329,13 @@ function svgGarden(beds,single){
       else if(single&&ui.pid&&!ui.form&&((a&&a.id===ui.pid)||(!a&&f&&f.id===ui.pid)))overlay+=`<rect class="hl-box" x="${x+sw}" y="${y+sw}" width="${g.cw-2*sw}" height="${g.ch-2*sw}" stroke-width="${sw*1.4}"/>`;
     }
     out+=overlay;
-    if(!single)out+=`<text class="bed-label" x="0" y="${-(kind==='drivhus'?14:11)*upp}" font-size="${13*upp}">${esc(b.name)} <tspan class="dim" font-size="${11*upp}">${b.w}×${b.h} cm${kind==='drivhus'?' · drivhus':kind==='hojbed'?' · højbed':''}</tspan></text>`;
+    if(!single){
+      const avail=b.w/upp-6,maxCh=Math.max(2,Math.floor(avail/7.8));
+      const nm=b.name.length>maxCh?b.name.slice(0,Math.max(1,maxCh-1))+'…':b.name;
+      const dims=`${b.w}×${b.h} cm${kind==='drivhus'?' · drivhus':kind==='hojbed'?' · højbed':''}`;
+      const showDims=(nm.length*7.3+10+dims.length*6.2)<=avail;
+      out+=`<text class="bed-label" x="0" y="${-(kind==='drivhus'?14:11)*upp}" font-size="${13*upp}"><title>${esc(b.name)} · ${esc(dims)}</title>${esc(nm)}${showDims?` <tspan class="dim" font-size="${11*upp}">${esc(dims)}</tspan>`:''}</text>`;
+    }
     out+='</g>';
   }
   return out+'</svg>';
@@ -412,8 +418,23 @@ function panelForm(){
     <div class="row"><button class="btn primary" data-act="save-planting" ${n?'':'disabled'}>${ui.editId?'Gem ændringer':'Gem plantning'}</button><button class="btn" data-act="cancel-form">Annullér</button></div>`;
   }else body=`<p class="hint">Vælg en afgrøde. Appen foreslår så datoer for forspiring, udplantning og høst.</p>${n?`<p class="hint">${n} ${plural(n,'felt','felter')} er markeret.</p>`:''}`;
   return `<div class="panel-head"><h3>${ui.editId?'Ret plantning':'Tilføj afgrøde'}</h3><button class="x" data-act="cancel-form" aria-label="Luk">×</button></div>
-  <label class="fld"><span>Afgrøde</span><select id="f-crop"><option value="">Vælg afgrøde…</option>${crops.map(x=>`<option value="${esc(x.id)}" ${x.id===f.cropId?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+  ${cropPicker(f)}
   ${body}`;
+}
+function cropPickList(){
+  const q=ui.cropQ.trim().toLowerCase();
+  const list=Object.values(allCrops()).filter(c=>!q||c.name.toLowerCase().includes(q)||(FAM[c.fam]||FAM.oth)[0].toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'da'));
+  return list.length?list.map(c=>`<button type="button" class="pl-item" data-act="choose-crop" data-id="${esc(c.id)}"><span class="sw" style="background:${famColor(c.id)}"></span><span><div class="t">${esc(c.name)}</div><div class="s">${esc(timingText(c))}</div></span><span class="tag">${esc((FAM[c.fam]||FAM.oth)[0])}</span></button>`).join(''):'<p class="hint" style="padding:8px 2px">Ingen afgrøder matcher. Du kan tilføje en egen under Planter.</p>';
+}
+function cropPicker(f){
+  const c=f.cropId?crop(f.cropId):null;
+  if(c&&!ui.pickingCrop)return `<div class="fld"><span>Afgrøde</span><div class="crop-chosen"><span class="sw" style="background:${famColor(c.id)}"></span><b>${esc(c.name)}</b><button class="btn small" data-act="pick-crop">Skift</button></div></div>`;
+  return `<div class="fld"><span>Afgrøde</span><input id="crop-find" type="search" autocomplete="off" spellcheck="false" placeholder="Søg, fx tomat eller gulerod" value="${esc(ui.cropQ)}"><div class="crop-pick" id="crop-pick">${cropPickList()}</div></div>`;
+}
+function focusPanel(){
+  const p=$('#panel');if(!p)return;const r=p.getBoundingClientRect();
+  if(innerWidth<=920||r.top<0||r.bottom>innerHeight)p.scrollIntoView({behavior:'smooth',block:'start'});
+  const i=$('#crop-find');if(i&&!matchMedia('(pointer:coarse)').matches)i.focus({preventScroll:true});
 }
 function tdLabel(tasks){const o=tdPlan(tasks),n=o.new+o.changed;return n?`Send ${n} ${plural(n,'opgave','opgaver')} til Todoist`:'Alt er i Todoist'}
 function panelPlanting(){
@@ -626,10 +647,11 @@ function computeOnCrop(){
   if(!f.place)f.place=ST().places[0]||'';
   if(b&&b.gh&&f.method==='forspir'&&ST().places.includes('Drivhus'))f.place='Drivhus';
 }
-function startForm(cells,after){
+function startForm(cells,after,noPrefill){
+  ui.pickingCrop=false;ui.cropQ='';
   ui.sel={bedId:ui.bedPage,cells:new Set(cells||[])};ui.pid=null;ui.editId=null;ui.form=newForm();
   if(after){ui.form.afterDate=after;if(after.startsWith(String(ui.year)))ui.viewDay=after}
-  if(ui.lastCrop){ui.form.cropId=ui.lastCrop;computeOnCrop()}
+  if(ui.lastCrop&&!noPrefill){ui.form.cropId=ui.lastCrop;computeOnCrop()}
 }
 function syncDay(){const r=$('#day');if(r)r.value=diffDays(`${ui.year}-01-01`,ui.viewDay)}
 function readCropForm(){
@@ -646,7 +668,10 @@ document.addEventListener('click',async e=>{
   switch(act){
     case 'add-bed':{const n=bedsSorted().length+1;const id=await addBed('Bed '+n,120,300,'jord');openBed(id,{settings:true});toast('Nyt bed – giv det navn og mål');break}
     case 'open-bed':openBed(t.dataset.id);break;
-    case 'start-add':startForm([]);renderPlan();renderPanel();break;
+    case 'start-add':startForm([],null,true);renderPlan();renderPanel();focusPanel();break;
+    case 'pick-crop':ui.pickingCrop=true;ui.cropQ='';renderPanel();{const i=$('#crop-find');if(i&&!matchMedia('(pointer:coarse)').matches)i.focus()}break;
+    case 'choose-crop':{const f=ui.form;if(!f)break;f.cropId=t.dataset.id;computeOnCrop();ui.pickingCrop=false;ui.cropQ='';renderPanel();break}
+    case 'toggle-sel':ui.selMode=!ui.selMode;render();break;
     case 'pick':ui.pid=t.dataset.pid;ui.form=null;ui.sel=null;{const p=S.plantings[ui.pid];if(p&&!(p.bedDate<=ui.viewDay&&ui.viewDay<=p.harvestEnd)&&p.bedDate.startsWith(String(ui.year))){ui.viewDay=p.bedDate;syncDay()}}renderPlan();renderPanel();break;
     case 'goto':{const p=S.plantings[t.dataset.pid];if(!p)return;if(p.bedDate.startsWith(String(ui.year)))ui.viewDay=p.bedDate;openBed(p.bedId,{pid:t.dataset.pid});break}
     case 'close-panel':ui.pid=null;renderPlan();renderPanel();break;
@@ -712,7 +737,6 @@ document.addEventListener('change',async e=>{
   if(t.dataset.place!==undefined&&ui.draft){readDraft();const s=new Set(ui.draft.places||[]);t.checked?s.add(t.dataset.place):s.delete(t.dataset.place);ui.draft.places=[...s];return}
   if(t.dataset.cf!==undefined||t.name==='cf-method'){readCropForm();if(t.dataset.cf!=='name'&&t.dataset.cf!=='abbr'){const y=window.scrollY;render();window.scrollTo(0,y)}return}
   const f=ui.form;if(!f)return;
-  if(t.id==='f-crop'){f.cropId=t.value;if(f.cropId)computeOnCrop();renderPanel();return}
   if(t.name==='f-method'){f.method=t.value;const c=crop(f.cropId);f.sowDate=f.method==='forspir'?addDays(f.bedDate,-(c.sowW||4)*7):null;if(f.method==='forspir'&&!f.place)f.place=ST().places[0]||'';renderPanel();return}
   if(t.id==='f-bed'&&t.value){const c=crop(f.cropId);f.bedDate=t.value;if(f.method==='forspir')f.sowDate=addDays(f.bedDate,-(c.sowW||4)*7);Object.assign(f,harvestFor(c,f.bedDate));renderPanel();return}
   if(t.id==='f-sow'&&t.value){f.sowDate=t.value;return}
@@ -724,7 +748,11 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='day'){ui.viewDay=addDays(`${ui.year}-01-01`,+t.value);renderPlan();return}
   if(t.id==='f-variety'&&ui.form)ui.form.variety=t.value;
+  if(t.id==='crop-find'){ui.cropQ=t.value;const l=$('#crop-pick');if(l)l.innerHTML=cropPickList();return}
   if(t.id==='crop-q'){ui.q=t.value;const pos=t.selectionStart;render();const n=$('#crop-q');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&e.target.id==='crop-find'){e.preventDefault();const b=document.querySelector('#crop-pick [data-act=choose-crop]');if(b)b.click()}
 });
 document.addEventListener('toggle',e=>{if(e.target.classList&&e.target.classList.contains('bedset'))ui.bedSetOpen=e.target.open},true);
 

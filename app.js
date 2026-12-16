@@ -265,7 +265,7 @@ function viewHave(){
       <div class="row"><button class="btn small${ui.move?' on':''}" data-act="toggle-move">${ui.move?'Færdig med at flytte':'Flyt bede'}</button><button class="btn small" data-act="add-bed">+ Nyt bed</button></div>
     </div>
     <div id="plan"></div>
-    <p class="hint">${ui.move?'Træk bedene derhen hvor de ligger i haven.':'Tryk på et bed for at åbne det og plante i det.'}</p>
+    <p class="hint" id="planhint"></p>
   </section>
   <aside class="card panel" id="panel"></aside></div>`;
 }
@@ -288,6 +288,7 @@ function renderPlan(){
   const single=ui.view==='bed';
   el.className=single?(ui.selMode?'selmode':''):(ui.move?'move overview':'overview');
   el.innerHTML=svgGarden(single?[{...S.beds[ui.bedPage],id:ui.bedPage}]:bedsSorted(),single);
+  const ph=$('#planhint');if(ph)ph.textContent=ui.move?'Træk bedene derhen, hvor de ligger i haven. Her vises bedenes rigtige placering.':lastWrapped?'Bedene er stillet op i rækker, så de fylder skærmen. Tryk på et bed for at åbne det. «Flyt bede» viser den rigtige placering.':'Tryk på et bed for at åbne det og plante i det.';
   const dl=$('#daylabel');
   if(dl)dl.innerHTML=`${single?'Bedet':'Haven'} d. <b>${fmtY(ui.viewDay)}</b> <span class="muted mono">· uge ${isoWeek(ui.viewDay)}</span>`;
   const lg=$('#legend');if(lg&&single){
@@ -296,25 +297,46 @@ function renderPlan(){
   }
 }
 function bedPlantings(bedId){const y=String(ui.year);return plantingsArr().filter(p=>p.bedId===bedId&&((p.sowDate||p.bedDate).slice(0,4)<=y&&p.harvestEnd.slice(0,4)>=y)).sort((a,b)=>a.bedDate<b.bedDate?-1:1)}
+let lastWrapped=false;
+/* Når bedene ligger så spredt, at de bliver for små på skærmen, stilles de op i rækker til visningen */
+function overviewLayout(beds,cw){
+  const stored={};beds.forEach(b=>stored[b.id]={x:b.x,y:b.y});
+  const W=Math.max(...beds.map(b=>b.x+b.w))-Math.min(...beds.map(b=>b.x));
+  if(ui.move||cw/W>=0.8)return{pos:stored,wrapped:false};
+  const R=Math.max(Math.max(...beds.map(b=>b.w)),cw/0.8),pos={};
+  let x=0,y=0,rowH=0;
+  for(const b of beds){
+    if(x>0&&x+b.w>R){x=0;y+=rowH+80;rowH=0}
+    pos[b.id]={x,y};x+=b.w+50;rowH=Math.max(rowH,b.h);
+  }
+  return{pos,wrapped:true};
+}
 function svgGarden(beds,single){
   if(!beds.length)return `<div class="empty"><h3>Ingen bede endnu</h3><p class="hint">Tilføj dine bede med de rigtige mål, så tegner appen haven i målestok.</p><button class="btn primary" data-act="add-bed">Tilføj dit første bed</button></div>`;
+  const el=$('#plan'),cw=(el&&el.clientWidth)||640;
+  let P,vb,upp,maxH=0;
+  if(single){P={};beds.forEach(b=>P[b.id]={x:0,y:0})}
+  else{const L=overviewLayout(beds,cw);P=L.pos;lastWrapped=L.wrapped}
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-  beds.forEach(b=>{const bx=single?0:b.x,by=single?0:b.y;x0=Math.min(x0,bx);y0=Math.min(y0,by);x1=Math.max(x1,bx+b.w);y1=Math.max(y1,by+b.h)});
-  const W=x1-x0,H=y1-y0,el=$('#plan');const cw=(el&&el.clientWidth)||640;
-  const maxH=Math.max(300,innerHeight*(innerWidth<920?0.62:0.72));
-  const upp0=Math.max((W+80)/cw,(H+120)/maxH);const p=(single?22:34)*upp0;
-  const over=single?0:Math.max(0,...beds.map(b=>b.x+(b.name.length*8.5+(String(b.w).length+String(b.h).length)*7+80)*upp0-x1));
-  const vb=[x0-p*.7,y0-p*(single?.7:1.1),W+p*1.4+over,H+p*(single?1.4:1.8)];
-  const upp=Math.max(vb[2]/cw,vb[3]/maxH);
+  beds.forEach(b=>{const q=P[b.id];x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x+b.w);y1=Math.max(y1,q.y+b.h)});
+  const W=x1-x0,H=y1-y0;
+  if(single){
+    maxH=Math.max(300,innerHeight*(innerWidth<920?0.62:0.72));
+    const upp0=Math.max((W+80)/cw,(H+120)/maxH),pd=22*upp0;
+    vb=[x0-pd*.7,y0-pd*.7,W+pd*1.4,H+pd*1.4];upp=Math.max(vb[2]/cw,vb[3]/maxH);
+  }else{
+    const u0=W/Math.max(200,cw-24),pd=12*u0;
+    vb=[x0-pd,y0-28*u0,W+2*pd,H+28*u0+pd];upp=vb[2]/cw;
+  }
   const v=ui.viewDay,ps=plantingsArr();
-  let out=`<svg viewBox="${vb.join(' ')}" role="img" aria-label="${single?'Bed':'Haveplan med '+beds.length+' bede'}" style="max-height:${Math.round(maxH)}px"><rect class="svg-ground" x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}"/>`;
+  let out=`<svg viewBox="${vb.join(' ')}" role="img" aria-label="${single?'Bed':'Haveplan med '+beds.length+' bede'}"${single?` style="max-height:${Math.round(maxH)}px"`:''}><rect class="svg-ground" x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}"/>`;
   const sw=1.5*upp;
   for(const b of beds){
     const g=geom(b),act={},fut={};
     for(const q of ps){if(q.bedId!==b.id||!q.cells)continue;
       if(q.bedDate<=v&&v<=q.harvestEnd)q.cells.forEach(k=>act[k]=q);
       else if(q.bedDate>v&&q.bedDate.startsWith(String(ui.year)))q.cells.forEach(k=>{if(!fut[k]||fut[k].bedDate>q.bedDate)fut[k]=q});}
-    const kind=kindOf(b),bx=single?0:b.x,by=single?0:b.y;
+    const kind=kindOf(b),bx=P[b.id].x,by=P[b.id].y;
     out+=`<g class="bed" data-bed="${esc(b.id)}" transform="translate(${bx},${by})">`;
     if(kind==='hojbed')out+=`<rect class="frame" x="${-5*upp}" y="${-5*upp}" width="${b.w+10*upp}" height="${b.h+10*upp}" rx="${3*upp}"/>`;
     if(kind==='drivhus')out+=`<rect class="gh-frame" x="${-8*upp}" y="${-8*upp}" width="${b.w+16*upp}" height="${b.h+16*upp}" rx="${4*upp}" stroke-width="${sw}"/>`;

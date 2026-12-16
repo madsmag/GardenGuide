@@ -211,3 +211,4 @@ details.bedset[open] summary{margin-bottom:12px}
 .preview .r:first-child{border-top:0}
 .td-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;max-width:820px;margin-bottom:18px}
 .td-bar p{margin:2px 0 0}
+.tag.warn{background:color-mix(in srgb,var(--sun) 28%,transparent);color:var(--ink)}

@@ -18,7 +18,7 @@ const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?
 const plural=(n,a,b)=>n===1?a:b;
 
 /* ---------- Plantebibliotek ---------- */
-const FAM={sol:['Natskygge','#C44536'],cuc:['Græskar','#C98512'],fab:['Ærteblomst','#4E8A39'],bra:['Korsblomst','#3B6EA5'],api:['Skærm','#D9712B'],ama:['Amarant','#9B2D5A'],ast:['Kurv','#76A030'],all:['Løg','#7E62A8'],poa:['Græs','#A8902C'],lam:['Læbe','#2A8577'],ros:['Rose','#C93F66'],oth:['Andet','#6B7280']};
+const FAM={sol:['Natskygge','#C44536',3],cuc:['Græskar','#C98512',2],fab:['Ærteblomst','#4E8A39',3],bra:['Korsblomst','#3B6EA5',4],api:['Skærm','#D9712B',3],ama:['Amarant','#9B2D5A',2],ast:['Kurv','#76A030',2],all:['Løg','#7E62A8',3],poa:['Græs','#A8902C',2],lam:['Læbe','#2A8577',2],ros:['Rose','#C93F66',3],oth:['Andet','#6B7280',0]};
 const KEYS=['id','name','abbr','fam','method','sowW','out','gh','days','harvW','spacing','tender','prikle','thin'];
 const RAW=[
 ['tomat','Tomat','To','sol','forspir',8,2,-2,70,10,50,1,1,0],
@@ -344,13 +344,14 @@ function panelOverview(){
   let next='';if(!wt.length){const n=allTasks().find(t=>!t.done&&t.d>TODAY);next=n?`<p class="hint">Intet at gøre denne uge. Næste opgave: ${esc(n.txt)}, uge ${isoWeek(n.d)} (${fmt(n.d)}).</p>`:'<p class="hint">Ingen opgaver endnu. Åbn et bed og tilføj en afgrøde, så dukker tidsplanen op her.</p>'}
   return `<div class="panel-sec"><h3>Denne uge <span class="muted mono" style="font-weight:400;font-size:13px">· uge ${isoWeek(TODAY)}</span></h3>
     ${wt.length?`<div class="tasks">${wt.slice(0,7).map(t=>taskRow(t)).join('')}</div>${wt.length>7?`<a class="hint" href="#opgaver">+ ${wt.length-7} flere opgaver</a>`:''}`:next}</div>
+  ${(()=>{const iss=rotationIssues(ui.year);return iss.length?`<div class="panel-sec"><h3>Sædskifte ${ui.year}</h3><p class="hint">Samme plantefamilie står på de samme felter som for nylig.</p><div class="pl-list">${iss.map(p=>`<button class="pl-item" data-act="goto" data-pid="${esc(p.id)}"><span class="sw" style="background:${famColor(p.cropId)}"></span><span><div class="t">${esc(crop(p.cropId).name)}</div><div class="s">${esc(S.beds[p.bedId]?S.beds[p.bedId].name:'Slettet bed')} · ${fmt(p.bedDate)}</div></span><span class="tag warn">Se</span></button>`).join('')}</div></div>`:''})()}
   <div class="panel-sec"><h3>Bede</h3><div class="bedlist">${beds.map(b=>{const n=bedPlantings(b.id).length;return `<button data-act="open-bed" data-id="${esc(b.id)}"><span>${esc(b.name)} <span class="muted" style="font-size:12.5px">· ${n} ${plural(n,'afgrøde','afgrøder')}</span></span><span class="tag">${b.w}×${b.h} cm${b.gh?' · drivhus':''}</span></button>`}).join('')}</div>
   <button class="btn small" data-act="add-bed">+ Nyt bed</button></div>`;
 }
 function panelBedDefault(){
   const id=ui.bedPage,b=S.beds[id],ps=bedPlantings(id),del=ui.confirm==='bed:'+id,np=plantingsArr().filter(p=>p.bedId===id).length;
   return `<div class="panel-sec"><h3>Afgrøder i ${ui.year}</h3>
-   ${ps.length?`<div class="pl-list">${ps.map(p=>{const c=crop(p.cropId);return `<button class="pl-item" data-act="pick" data-pid="${esc(p.id)}"><span class="sw" style="background:${famColor(p.cropId)}"></span><span><div class="t">${esc(c.name)}${p.variety?` ‘${esc(p.variety)}’`:''}</div><div class="s">${p.method==='forspir'?'Forspires '+fmt(p.sowDate)+' · ':''}I bedet ${fmt(p.bedDate)} · høst ${fmt(p.harvestStart)}–${fmt(p.harvestEnd)}</div></span><span class="tag">${(p.cells||[]).length} f.</span></button>`}).join('')}</div>`:`<p class="hint">Intet plantet i dette bed i ${ui.year} endnu.</p>`}
+   ${ps.length?`<div class="pl-list">${ps.map(p=>{const c=crop(p.cropId);return `<button class="pl-item" data-act="pick" data-pid="${esc(p.id)}"><span class="sw" style="background:${famColor(p.cropId)}"></span><span><div class="t">${esc(c.name)}${p.variety?` ‘${esc(p.variety)}’`:''}</div><div class="s">${p.method==='forspir'?'Forspires '+fmt(p.sowDate)+' · ':''}I bedet ${fmt(p.bedDate)} · høst ${fmt(p.harvestStart)}–${fmt(p.harvestEnd)}</div></span>${rotation(p.bedId,p.cells||[],p.cropId,yearOf(p),p.id).length?'<span class="tag warn" title="Sædskifte: samme familie har stået her for nylig">Sædskifte</span>':`<span class="tag">${(p.cells||[]).length} f.</span>`}</button>`}).join('')}</div>`:`<p class="hint">Intet plantet i dette bed i ${ui.year} endnu.</p>`}
    <button class="btn primary" data-act="start-add">+ Tilføj afgrøde</button></div>
   <details class="bedset" ${ui.bedSetOpen?'open':''}><summary>Bedets opsætning</summary><div class="bedset-body">
    <label class="fld"><span>Navn</span><input id="b-name" value="${esc(b.name)}"></label>
@@ -366,6 +367,22 @@ function newForm(){return{cropId:'',variety:'',method:'direkte',place:ST().place
 function conflicts(bedId,cells,start,end,except){
   const set=new Set(cells);return plantingsArr().filter(p=>p.id!==except&&p.bedId===bedId&&p.bedDate<=end&&start<=p.harvestEnd&&(p.cells||[]).some(k=>set.has(k)));
 }
+/* Sædskifte: samme plantefamilie på de samme felter inden for familiens anbefalede pause */
+const breakYears=fam=>(FAM[fam]||FAM.oth)[2]||0;
+const yearOf=p=>+p.bedDate.slice(0,4);
+function rotation(bedId,cells,cropId,year,except){
+  const fam=crop(cropId).fam,N=breakYears(fam);if(N<2)return[];
+  const set=new Set(cells);
+  return plantingsArr().filter(p=>{const d=Math.abs(yearOf(p)-year);return p.id!==except&&p.bedId===bedId&&crop(p.cropId).fam===fam&&d>=1&&d<N&&(p.cells||[]).some(k=>set.has(k))});
+}
+function rotationText(list,cropId){
+  const fam=crop(cropId).fam,N=breakYears(fam);
+  const who=list.sort((a,b)=>yearOf(a)-yearOf(b)).map(p=>`${crop(p.cropId).name} (${yearOf(p)})`).join(', ');
+  return `Sædskifte: samme plantefamilie (${FAM[fam][0]}familien) er eller var i nogle af de samme felter: ${who}. Den bør holde ${N} års pause.`;
+}
+function rotationIssues(year){
+  return plantingsArr().filter(p=>p.bedDate&&yearOf(p)===year&&rotation(p.bedId,p.cells||[],p.cropId,year,p.id).length).sort((a,b)=>a.bedDate<b.bedDate?-1:1);
+}
 function freeCells(b,start,end,except){
   const used=new Set();plantingsArr().forEach(p=>{if(p.id!==except&&p.bedId===b.id&&p.bedDate<=end&&start<=p.harvestEnd)(p.cells||[]).forEach(k=>used.add(k))});
   return allCells(b).filter(k=>!used.has(k));
@@ -377,6 +394,7 @@ function panelForm(){
   let body='';
   if(c){
     const conf=(f.bedDate&&n)?conflicts(b.id,[...ui.sel.cells],f.bedDate,f.harvestEnd,ui.editId):[];
+    const rot=(f.bedDate&&n)?rotation(b.id,[...ui.sel.cells],f.cropId,+f.bedDate.slice(0,4),ui.editId):[];
     body=`<label class="fld"><span>Sort (valgfri)</span><input id="f-variety" value="${esc(f.variety)}" placeholder="fx Sungold"></label>
     <div class="fld"><span>Metode</span><div class="seg-ctl">
       <label><input type="radio" name="f-method" value="forspir" ${f.method==='forspir'?'checked':''}>Forspires</label>
@@ -387,7 +405,8 @@ function panelForm(){
     <div class="grid2"><label class="fld"><span>Høst fra</span><input type="date" id="f-hs" value="${f.harvestStart}"></label>
       <label class="fld"><span>Bedet ledigt</span><input type="date" id="f-he" value="${f.harvestEnd}"></label></div>
     <div class="pick-box"><div><b>Hvor i bedet?</b> ${n?`${n} ${plural(n,'felt','felter')} valgt · ca. ${plantsEstimate(b,n,c)} planter ved ${c.spacing} cm afstand`:'Tryk eller træk hen over felterne i tegningen.'}</div>
-      <div class="row"><button class="btn small" data-act="sel-all">Hele bedet</button><button class="btn small" data-act="sel-free">Kun ledige felter</button>${n?'<button class="btn small" data-act="sel-clear">Ryd markering</button>':''}</div></div>
+      <div class="row"><button class="btn small" data-act="sel-all">Hele bedet</button><button class="btn small" data-act="sel-free">Kun ledige felter</button><button class="btn small" data-act="sel-rot">Sædskifte i orden</button>${n?'<button class="btn small" data-act="sel-clear">Ryd markering</button>':''}</div></div>
+    ${rot.length?`<div class="warn-box">${esc(rotationText(rot,f.cropId))}</div>`:''}
     ${conf.length?`<div class="warn-box">Overlapper med ${conf.map(p=>`${esc(crop(p.cropId).name)} (${fmt(p.bedDate)}–${fmt(p.harvestEnd)})`).join(', ')} i nogle af felterne.</div>`:''}
     <p class="hint">Datoerne er regnet ud fra sidste frostnat ${fmt(lastFrost(ui.year))}${b.gh?' og at bedet står i drivhus':''}. Ret dem frit.</p>
     <div class="row"><button class="btn primary" data-act="save-planting" ${n?'':'disabled'}>${ui.editId?'Gem ændringer':'Gem plantning'}</button><button class="btn" data-act="cancel-form">Annullér</button></div>`;
@@ -402,6 +421,7 @@ function panelPlanting(){
   const ts=tasksFor(p);const del=ui.confirm==='pl:'+p.id;
   return `<div class="panel-head"><div><h3><span class="sw" style="display:inline-block;vertical-align:-2px;margin-right:6px;background:${famColor(p.cropId)}"></span>${esc(c.name)}${p.variety?` ‘${esc(p.variety)}’`:''}</h3>
     <p class="hint">${(p.cells||[]).length} felter${b?` · ca. ${plantsEstimate(b,(p.cells||[]).length,c)} planter`:''}</p></div><button class="x" data-act="close-panel" aria-label="Luk">×</button></div>
+  ${(()=>{const r=rotation(p.bedId,p.cells||[],p.cropId,yearOf(p),p.id);return r.length?`<div class="warn-box">${esc(rotationText(r,p.cropId))}</div>`:''})()}
   <div class="tasks">${ts.map(t=>taskRow(t)).join('')}</div>
   ${tdOn()?`<div class="row"><button class="btn small" data-act="td-send-planting" ${ui.tdBusy?'disabled':''}>${tdLabel(ts.filter(t=>!t.done))}</button>${ui.tdMsg?`<span class="hint">${esc(ui.tdMsg)}</span>`:''}</div>`:''}
   <div class="row"><button class="btn small" data-act="edit-planting">Ret</button><button class="btn small" data-act="after-planting">Plant efter denne</button>
@@ -486,7 +506,7 @@ function viewCrop(){
     <div class="form-sec"><h3>Grunddata</h3>
      <div class="grid2"><label class="fld"><span>Navn</span><input data-cf="name" value="${esc(c.name)}"></label>
      <label class="fld"><span>Forkortelse</span><input data-cf="abbr" maxlength="3" value="${esc(c.abbr)}"><small>Vises i felterne i bedet</small></label></div>
-     <div class="grid2"><label class="fld"><span>Familie</span><select data-cf="fam">${Object.entries(FAM).map(([k,v])=>`<option value="${k}" ${k===c.fam?'selected':''}>${v[0]}</option>`).join('')}</select><small>Bruges til farver og senere sædskifte</small></label>
+     <div class="grid2"><label class="fld"><span>Familie</span><select data-cf="fam">${Object.entries(FAM).map(([k,v])=>`<option value="${k}" ${k===c.fam?'selected':''}>${v[0]}</option>`).join('')}</select><small>Bruges til farver og sædskifte${breakYears(c.fam)?`. Anbefalet pause: ${breakYears(c.fam)} år`:''}</small></label>
      <label class="fld"><span>Planteafstand (cm)</span><input type="number" data-cf="spacing" value="${c.spacing}"><small>Bruges til at regne antal planter ud</small></label></div></div>
     <div class="form-sec"><h3>Såning og udplantning</h3>
      <div class="fld"><span>Standardmetode</span><div class="seg-ctl">
@@ -633,6 +653,10 @@ document.addEventListener('click',async e=>{
     case 'cancel-form':ui.form=null;ui.sel=null;ui.editId=null;renderPlan();renderPanel();break;
     case 'toggle-move':ui.move=!ui.move;render();break;
     case 'sel-all':ui.sel={bedId:ui.bedPage,cells:new Set(allCells(S.beds[ui.bedPage]))};renderPlan();renderPanel();break;
+    case 'sel-rot':{const f=ui.form,b={...S.beds[ui.bedPage],id:ui.bedPage};if(!f.cropId||!f.bedDate){toast('Vælg afgrøde og dato først');break}
+      const y=+f.bedDate.slice(0,4),free=new Set(freeCells(b,f.bedDate,f.harvestEnd||f.bedDate,ui.editId));
+      ui.sel={bedId:b.id,cells:new Set(allCells(b).filter(k=>free.has(k)&&!rotation(b.id,[k],f.cropId,y,ui.editId).length))};
+      if(!ui.sel.cells.size)toast('Ingen felter med ledig plads og gyldigt sædskifte');renderPlan();renderPanel();break}
     case 'sel-free':{const f=ui.form,b={...S.beds[ui.bedPage],id:ui.bedPage};const s=f.bedDate?f.bedDate:ui.viewDay,en=f.harvestEnd||ui.viewDay;ui.sel={bedId:b.id,cells:new Set(freeCells(b,s,en,ui.editId))};if(!ui.sel.cells.size)toast('Ingen ledige felter i den periode');renderPlan();renderPanel();break}
     case 'sel-clear':ui.sel={bedId:ui.bedPage,cells:new Set()};renderPlan();renderPanel();break;
     case 'save-planting':{

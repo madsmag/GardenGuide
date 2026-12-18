@@ -18,6 +18,15 @@ python3 -m http.server 8000
 2. Vælg **Deploy from a branch**, branch `main` og mappen `/ (root)`.
 3. Siden ligger så på `https://<brugernavn>.github.io/GardenGuide/`.
 
+## Installér på telefonen
+
+Appen er en PWA: den kan lægges på hjemmeskærmen med eget ikon, åbner uden browserens adresselinje og virker uden net, når den først har været åbnet.
+
+- **iPhone (Safari):** Åbn siden, tryk på Del-knappen og vælg «Føj til hjemmeskærm».
+- **Android (Chrome):** Åbn siden, tryk på menuen med de tre prikker og vælg «Installer app» eller «Føj til startskærm».
+
+Installér, før du lægger data ind. På iPhone har hjemmeskærmsappen sin egen lagring, så data fra Safari følger ikke med. Brug i så fald «Hent sikkerhedskopi» og «Gendan fra fil» under Indstillinger. Ændrer du filerne i repoet, så skift versionsnavnet `CACHE` i `sw.js`, hvis en telefon skal hente dem med det samme.
+
 ## Flyt bede
 
 Med «Flyt bede» på haveplanen trækker du bedene i den størrelse, de vises i. På små skærme, hvor bedene stilles op i rækker, ændrer du rækkefølgen ved at trække et bed hen, hvor det skal stå. På store skærme flytter du bedene frit i haven.

@@ -850,4 +850,5 @@ window.addEventListener('hashchange',route);
 let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(ui.view==='have'||ui.view==='bed')renderPlan()},150)});
 (function(){const h=location.hash.slice(1);if(h.startsWith('bed-')){ui.view='bed';ui.bedPage=h.slice(4)}else if(h.startsWith('plante-')){ui.view='plante';ui.cropPage=h.slice(7)}else ui.view=['have','opgaver','oversigt','planter','indstillinger'].includes(h)?h:'have'})();
 init();
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 })();

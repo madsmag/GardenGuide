@@ -18,6 +18,10 @@ python3 -m http.server 8000
 2. Vælg **Deploy from a branch**, branch `main` og mappen `/ (root)`.
 3. Siden ligger så på `https://<brugernavn>.github.io/GardenGuide/`.
 
+## Flyt bede
+
+Med «Flyt bede» på haveplanen trækker du bedene i den størrelse, de vises i. På små skærme, hvor bedene stilles op i rækker, ændrer du rækkefølgen ved at trække et bed hen, hvor det skal stå. På store skærme flytter du bedene frit i haven.
+
 ## Sædskifte
 
 Appen advarer, når samme plantefamilie plantes på de samme felter inden for familiens anbefalede pause (kål 4 år, natskygge, ærteblomst, skærm, løg og rose 3 år, de fleste andre 2 år). Advarslen vises, når du planter, på bedets side, ved den enkelte plantning og som en liste på haveplanen. Knappen «Sædskifte i orden» markerer kun de felter, der er ledige og har gyldigt sædskifte. Pausetallene står i `FAM` øverst i `app.js`.

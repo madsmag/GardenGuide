@@ -220,3 +220,5 @@ details.bedset[open] summary{margin-bottom:12px}
 .crop-pick .pl-item:first-child{border-top:0}
 .crop-chosen{display:flex;align-items:center;gap:8px;padding:6px 0}
 .crop-chosen b{flex:1}
+.bed.dragging{opacity:.85}
+.bed.dragging .bed-bg{stroke:var(--accent);stroke-width:3}

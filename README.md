@@ -53,3 +53,6 @@ Tokenet gemmes kun i din browser og giver fuld adgang til din Todoist. Behandl d
 
 - Login og database (fx Supabase), så haven følger med på tværs af enheder, og så flere kan have deres egne haver.
 - «Log ind med Todoist» (kræver en lille serverfunktion).
+
+## Flere brugere og deling
+Se [SETUP.md](SETUP.md) for at slå login, flere haver og invitationer til (Supabase, gratis).

@@ -116,16 +116,200 @@ function taskRow(t,showWhen=true){
 const KEY='koekkenhaven-v1',TDKEY='koekkenhaven-todoist';
 function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Kunne ikke gemme i browseren')}}
 function loadLocal(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){S.settings=j.settings||null;S.beds=j.beds||{};S.plantings=j.plantings||{};S.crops=j.crops||{}}}catch(e){}}
+/* ---------- Skyen (Supabase): login, flere haver og deling ---------- */
+const CFG=window.KH_CONFIG||{};
+const cloudConfigured=!!(CFG.supabaseUrl&&CFG.supabaseKey);
+const SB_SRC='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+let mode='local',sb=null,chan=null,pending=false;
+const C={user:null,gardens:[],gid:null,role:null,offline:false,screen:'',mail:'',codeSent:false,busy:false,msg:'',members:[],invites:[],joinInfo:null,newName:'',loggingIn:false,pendingSelect:null};
+const COLL={bed:'beds',planting:'plantings',crop:'crops'},KINDOF={beds:'bed',plantings:'planting',crops:'crop'};
+const canEdit=()=>mode==='local'||(C.role!=='viewer'&&!C.offline&&!!C.gid);
+const roleName=r=>({owner:'Ejer',editor:'Kan ændre',viewer:'Kun se'}[r]||r);
+const errText=e=>(e&&(e.message||e.error_description))||'Ukendt fejl';
+const roMsg=()=>C.offline?'Du er offline. Prøv igen, når du har net.':'Du kan kun se denne have.';
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
+const emptyS=()=>({settings:null,beds:{},plantings:{},crops:{}});
+
+function saveCache(){
+  if(mode!=='cloud'||!C.gid)return;
+  const g=C.gardens.find(x=>x.id===C.gid)||{};
+  lsSet('kh-cache-'+C.gid,JSON.stringify({S,role:C.role,name:g.name}));
+  lsSet('kh-last',JSON.stringify({gid:C.gid,uid:C.user&&C.user.id,email:C.user&&C.user.email}));
+}
 async function put(coll,id,data,quiet){
+  if(!canEdit()){toast(roMsg());if(!quiet)render();return}
   if(coll==='settings')S.settings=data;else S[coll]={...S[coll],[id]:data};
-  saveLocal();if(!quiet)render();
+  if(mode==='local'){saveLocal();if(!quiet)render();return}
+  const g=C.gardens.find(x=>x.id===C.gid);if(coll==='settings'&&g&&data.name)g.name=data.name;
+  saveCache();if(!quiet)render();
+  try{
+    const r=coll==='settings'?await sb.from('gardens').update({name:data.name||'Min køkkenhave',settings:data}).eq('id',C.gid):await sb.from('garden_items').upsert({garden_id:C.gid,kind:KINDOF[coll],id,data});
+    if(r.error)throw r.error;
+  }catch(e){toast('Kunne ikke gemme: '+errText(e));await loadGarden(C.gid,true);render()}
 }
 async function del(coll,id,quiet){
+  if(!canEdit()){toast(roMsg());if(!quiet)render();return}
   if(coll==='settings')S.settings=null;else{const c={...S[coll]};delete c[id];S[coll]=c}
-  saveLocal();if(!quiet)render();
+  if(mode==='local'){saveLocal();if(!quiet)render();return}
+  saveCache();if(!quiet)render();
+  try{
+    const r=coll==='settings'?await sb.from('gardens').update({settings:{}}).eq('id',C.gid):await sb.from('garden_items').delete().eq('garden_id',C.gid).eq('kind',KINDOF[coll]).eq('id',id);
+    if(r.error)throw r.error;
+  }catch(e){toast('Kunne ikke slette: '+errText(e));await loadGarden(C.gid,true);render()}
 }
-let toastT;function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600)}
-const ready=()=>true;
+let toastT;function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2800)}
+function onData(){const a=document.activeElement;if(a&&a.closest&&a.closest('#view')&&a.matches('input:not([type=checkbox]):not([type=range]):not([type=radio]),textarea')){pending=true;return}render()}
+document.addEventListener('focusout',()=>{if(pending)setTimeout(()=>{const a=document.activeElement;if(!(a&&a.matches&&a.matches('input,textarea')&&a.closest('#view'))){pending=false;render()}},0)});
+function changed(){saveCache();onData()}
+
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Kunne ikke hente login-biblioteket'));document.head.appendChild(s)})}
+function resetCloud(){
+  if(chan&&sb){try{sb.removeChannel(chan)}catch(e){}}chan=null;
+  Object.assign(C,{user:null,gardens:[],gid:null,role:null,offline:false,screen:'login',codeSent:false,msg:'',members:[],invites:[]});
+  Object.assign(S,emptyS());
+}
+async function refreshGardens(){
+  const r=await sb.from('garden_members').select('role,gardens(id,name)').eq('user_id',C.user.id);
+  if(r.error)throw r.error;
+  C.gardens=(r.data||[]).filter(x=>x.gardens).map(x=>({id:x.gardens.id,name:x.gardens.name,role:x.role})).sort((a,b)=>a.name.localeCompare(b.name,'da'));
+}
+async function loadGarden(gid,silent){
+  const g=C.gardens.find(x=>x.id===gid);if(!g)return false;
+  try{
+    const gr=await sb.from('gardens').select('id,name,settings').eq('id',gid).single();if(gr.error)throw gr.error;
+    const items=[];
+    for(let from=0;;from+=1000){const r=await sb.from('garden_items').select('kind,id,data').eq('garden_id',gid).range(from,from+999);if(r.error)throw r.error;items.push(...(r.data||[]));if((r.data||[]).length<1000)break}
+    const n=emptyS();
+    const raw=gr.data.settings||{};
+    if(Object.keys(raw).length)n.settings={...raw,name:gr.data.name||raw.name};
+    items.forEach(i=>{const c=COLL[i.kind];if(c)n[c][i.id]=i.data});
+    Object.assign(S,n);C.gid=gid;C.role=g.role;C.offline=false;C.screen='';
+    lsSet('kh-garden',gid);saveCache();subscribeGarden(gid);
+    return true;
+  }catch(e){
+    const c=lsGet('kh-cache-'+gid);
+    if(c){try{const j=JSON.parse(c);Object.assign(S,emptyS(),j.S);C.gid=gid;C.role=j.role||g.role;C.offline=true;C.screen='';if(!silent)toast('Ingen forbindelse. Viser det, der sidst blev hentet.');return true}catch(_){}}
+    C.screen='error';C.msg=errText(e);return false;
+  }
+}
+function subscribeGarden(gid){
+  if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}
+  try{
+    chan=sb.channel('garden-'+gid)
+    .on('postgres_changes',{event:'*',schema:'public',table:'garden_items'},p=>{
+      const rec=(p.new&&p.new.garden_id)?p.new:p.old;if(!rec||rec.garden_id!==gid)return;
+      const c=COLL[rec.kind];if(!c)return;
+      if(p.eventType==='DELETE'){if(S[c][rec.id]){const o={...S[c]};delete o[rec.id];S[c]=o;changed()}}
+      else if(JSON.stringify(S[c][rec.id])!==JSON.stringify(p.new.data)){S[c]={...S[c],[rec.id]:p.new.data};changed()}})
+    .on('postgres_changes',{event:'*',schema:'public',table:'gardens'},p=>{
+      const r=p.new;if(!r||r.id!==gid)return;
+      const st=(r.settings&&Object.keys(r.settings).length)?{...r.settings,name:r.name||r.settings.name}:null;
+      if(JSON.stringify(st)!==JSON.stringify(S.settings)){S.settings=st;changed()}})
+    .on('postgres_changes',{event:'*',schema:'public',table:'garden_members'},async()=>{
+      try{await refreshGardens();const me=C.gardens.find(x=>x.id===gid);
+        if(!me){toast('Du har ikke længere adgang til den have.');await afterLogin();return}
+        if(me.role!==C.role){C.role=me.role;toast('Din rolle er ændret til: '+roleName(me.role))}
+        if(ui.view==='indstillinger'){await refreshSharing()}onData()}catch(e){}})
+    .subscribe();
+  }catch(e){chan=null}
+}
+async function refreshSharing(){
+  if(mode!=='cloud'||!C.gid||C.offline)return;
+  const m=await sb.from('garden_members').select('user_id,role,email,created_at').eq('garden_id',C.gid).order('created_at');
+  if(!m.error)C.members=m.data||[];
+  if(C.role==='owner'){
+    const i=await sb.from('invites').select('token,role,expires_at').eq('garden_id',C.gid).eq('revoked',false).gt('expires_at',new Date().toISOString()).order('expires_at');
+    if(!i.error)C.invites=i.data||[];
+  }else C.invites=[];
+}
+async function afterLogin(){
+  C.screen='loading';render();
+  try{
+    const tok=lsGet('kh-join');
+    if(tok){
+      const r=await sb.rpc('accept_invite',{p_token:tok});
+      if(r.error)toast('Invitationen virker ikke længere.');else{C.pendingSelect=r.data;toast('Du er kommet med i haven')}
+      lsDel('kh-join');C.joinInfo=null;
+    }
+    await refreshGardens();
+    let gid=C.pendingSelect||lsGet('kh-garden');C.pendingSelect=null;
+    if(!C.gardens.find(g=>g.id===gid))gid=C.gardens[0]&&C.gardens[0].id;
+    if(!gid){C.screen='nogarden';render();return}
+    await loadGarden(gid);
+  }catch(e){
+    const last=JSON.parse(lsGet('kh-last')||'null');
+    if(last&&last.uid===C.user.id&&lsGet('kh-cache-'+last.gid)){
+      const j=JSON.parse(lsGet('kh-cache-'+last.gid));C.gardens=[{id:last.gid,name:j.name||'Min have',role:j.role||'viewer'}];
+      Object.assign(S,emptyS(),j.S);C.gid=last.gid;C.role=j.role;C.offline=true;C.screen='';toast('Ingen forbindelse. Viser det, der sidst blev hentet.');
+    }else{C.screen='error';C.msg=errText(e)}
+  }
+  if(ui.view==='indstillinger')await refreshSharing().catch(()=>{});
+  render();
+}
+async function onSignedIn(user){
+  if(C.loggingIn||(C.user&&C.user.id===user.id))return;
+  C.loggingIn=true;C.user=user;
+  try{await afterLogin()}finally{C.loggingIn=false}
+}
+async function sendCode(){
+  const el=$('#auth-mail'),v=(el?el.value:C.mail).trim();
+  if(!/^\S+@\S+\.\S+$/.test(v)){C.msg='Skriv en gyldig e-mailadresse.';render();return}
+  C.mail=v;C.busy=true;C.msg='';render();
+  const r=await sb.auth.signInWithOtp({email:v,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}});
+  C.busy=false;
+  if(r.error)C.msg=/rate|limit/i.test(r.error.message||'')?'Der er sendt for mange koder. Vent lidt og prøv igen.':'Kunne ikke sende koden: '+errText(r.error);
+  else{C.codeSent=true;C.msg=''}
+  render();
+}
+async function verifyCode(){
+  const el=$('#auth-code'),t=(el?el.value:'').replace(/\s/g,'');
+  if(t.length<6){C.msg='Skriv hele koden fra mailen.';render();return}
+  C.busy=true;C.msg='';render();
+  const r=await sb.auth.verifyOtp({email:C.mail,token:t,type:'email'});
+  C.busy=false;
+  if(r.error||!r.data||!r.data.session){C.msg='Koden passer ikke eller er udløbet. Prøv igen, eller bed om en ny.';render();return}
+  await onSignedIn(r.data.session.user);
+}
+function readLocalData(){try{const j=JSON.parse(lsGet(KEY)||'null');return j&&j.beds&&Object.keys(j.beds).length?j:null}catch(e){return null}}
+async function createGarden(name,fromLocal){
+  name=(name||'').trim()||'Min køkkenhave';
+  const loc=fromLocal?readLocalData():null;
+  const settings=loc&&loc.settings?{...loc.settings,name}:{name,lastFrost:'05-15',places:['Vindueskarm'],setupDone:false};
+  C.busy=true;render();
+  try{
+    const r=await sb.rpc('create_garden',{p_name:name,p_settings:settings});if(r.error)throw r.error;
+    const gid=r.data;
+    if(loc){
+      const rows=[];
+      for(const [k,c] of [['bed','beds'],['planting','plantings'],['crop','crops']])for(const [id,data] of Object.entries(loc[c]||{}))rows.push({garden_id:gid,kind:k,id,data});
+      for(let i=0;i<rows.length;i+=200){const u=await sb.from('garden_items').upsert(rows.slice(i,i+200));if(u.error)throw u.error}
+    }
+    await refreshGardens();C.busy=false;C.screen='';
+    await loadGarden(gid);lsSet('kh-garden',gid);
+    ui.setupStep=null;ui.draft=null;ui.view='have';if(location.hash!=='#have')location.hash='#have';
+    toast(loc?'Din lokale have er lagt op':'Haven er oprettet');
+  }catch(e){C.busy=false;C.msg='Kunne ikke oprette haven: '+errText(e)}
+  render();
+}
+async function switchGarden(gid){
+  if(gid==='__new'){C.screen='newgarden';C.msg='';render();return}
+  ui.pid=null;ui.form=null;ui.sel=null;ui.editId=null;ui.bedPage=null;ui.setupStep=null;ui.draft=null;
+  C.screen='loading';render();await loadGarden(gid);ui.view='have';if(location.hash!=='#have')location.hash='#have';render();
+}
+async function handleJoin(tok){
+  lsSet('kh-join',tok);try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  if(mode!=='cloud'){lsDel('kh-mode');location.reload();return}
+  if(C.user){await afterLogin();ui.view='have';if(location.hash!=='#have')location.hash='#have'}
+  else{await loadJoinInfo();render()}
+}
+async function loadJoinInfo(){
+  const tok=lsGet('kh-join');C.joinInfo=null;if(!tok||!sb)return;
+  try{const r=await sb.rpc('invite_info',{p_token:tok});if(r.data)C.joinInfo=r.data;else{lsDel('kh-join')}}catch(e){}
+}
+
+
 function backupJSON(){return JSON.stringify({app:'koekkenhaven',version:1,exported:new Date().toISOString(),settings:S.settings,beds:S.beds,plantings:S.plantings,crops:S.crops},null,1)}
 function parseBackup(text){
   const j=JSON.parse(text);
@@ -167,7 +351,14 @@ async function tdEnsureProject(){
   TD.projectId=found.id;saveTD();return found.id;
 }
 const tdBody=t=>({content:t.txt,description:[t.sub,'Fra Køkkenhaven'].filter(Boolean).join(' · '),due_date:t.d});
-function tdRec(t){const p=S.plantings[t.pid];return p&&p.td&&p.td[t.k]||null}
+const TDMAPKEY='koekkenhaven-tdmap';
+function tdMapAll(){try{return JSON.parse(lsGet(TDMAPKEY)||'{}')}catch(e){return{}}}
+const tdKey=()=>mode==='cloud'?(C.gid||'x'):'local';
+function tdGet(pid,k){const m=tdMapAll()[tdKey()],r=m&&m[pid]&&m[pid][k];if(r)return r;const p=S.plantings[pid];return mode==='local'&&p&&p.td&&p.td[k]||null}
+function tdSet(pid,k,rec){const a=tdMapAll(),key=tdKey();a[key]=a[key]||{};a[key][pid]={...(a[key][pid]||{}),[k]:rec};lsSet(TDMAPKEY,JSON.stringify(a))}
+function tdEntries(){const out=[],m=tdMapAll()[tdKey()]||{};for(const [pid,o] of Object.entries(m))for(const [k,rec] of Object.entries(o))out.push([pid,k,rec]);
+  if(mode==='local')for(const [pid,p] of Object.entries(S.plantings))for(const [k,rec] of Object.entries(p.td||{}))if(!(m[pid]&&m[pid][k]))out.push([pid,k,rec]);return out}
+function tdRec(t){return tdGet(t.pid,t.k)}
 function tdState(t){const r=tdRec(t);return !r?'new':(r.d===t.d&&r.txt===t.txt?'sent':'changed')}
 function tdPlan(tasks){const o={new:0,changed:0,sent:0};tasks.forEach(t=>o[tdState(t)]++);return o}
 function upcomingTasks(){const m=monday(TODAY);return allTasks().filter(t=>!t.done&&t.d>=m)}
@@ -185,8 +376,7 @@ async function tdSend(tasks){
           try{await tdApi('POST','/tasks/'+id,tdBody(t));res.updated++}
           catch(e){if(e.code!=='404')throw e;const r=await tdApi('POST','/tasks',{...tdBody(t),project_id:pid});id=r.id;res.created++}
         }else{const r=await tdApi('POST','/tasks',{...tdBody(t),project_id:pid});id=r.id;res.created++}
-        const cur=S.plantings[t.pid];
-        await put('plantings',t.pid,{...cur,td:{...(cur.td||{}),[t.k]:{id,d:t.d,txt:t.txt}}},true);
+        tdSet(t.pid,t.k,{id,d:t.d,txt:t.txt});
       }catch(e){if(e.code==='auth'||e.code==='net'||e.code==='429'){fatal=e;break}res.failed++}
     }
   }catch(e){fatal=e}
@@ -199,15 +389,13 @@ async function tdPull(){
   if(ui.tdBusy)return;ui.tdBusy=true;ui.tdMsg='Henter status fra Todoist…';render();
   let n=0,fatal=null;
   try{
-    for(const [pid,p] of Object.entries(S.plantings)){
-      for(const [k,rec] of Object.entries(p.td||{})){
-        if((S.plantings[pid].done||{})[k]||!rec.id)continue;
-        try{
-          const r=await tdApi('GET','/tasks/'+rec.id);
-          if(r&&(r.checked===true||r.completed_at)){const cur=S.plantings[pid];await put('plantings',pid,{...cur,done:{...(cur.done||{}),[k]:true}},true);n++}
-        }catch(e){if(e.code==='auth'||e.code==='net'||e.code==='429'){fatal=e;break}}
-      }
-      if(fatal)break;
+    if(!canEdit())throw new Error(roMsg());
+    for(const [pid,k,rec] of tdEntries()){
+      if(!S.plantings[pid]||(S.plantings[pid].done||{})[k]||!rec.id)continue;
+      try{
+        const r=await tdApi('GET','/tasks/'+rec.id);
+        if(r&&(r.checked===true||r.completed_at)){const cur=S.plantings[pid];await put('plantings',pid,{...cur,done:{...(cur.done||{}),[k]:true}},true);n++}
+      }catch(e){if(e.code==='auth'||e.code==='net'||e.code==='429'){fatal=e;break}}
     }
   }catch(e){fatal=e}
   ui.tdBusy=false;
@@ -215,21 +403,23 @@ async function tdPull(){
   render();
 }
 async function tdMirror(pid,k,checked){
-  if(!tdOn())return;const p=S.plantings[pid],rec=p&&p.td&&p.td[k];if(!rec)return;
+  if(!tdOn())return;const rec=tdGet(pid,k);if(!rec)return;
   try{await tdApi('POST','/tasks/'+rec.id+(checked?'/close':'/reopen'))}catch(e){toast('Kunne ikke opdatere Todoist: '+e.message)}
 }
 
-async function init(){
-  loadLocal();loadTD();
-  const tt=document.querySelector('.loading');if(tt)tt.remove();
-  render();
-}
 
 /* ---------- Render ---------- */
 function renderTop(){
-  const s=ST(),setup=S.settings&&S.settings.setupDone;
+  const s=ST(),scr=mode==='cloud'&&C.screen,setup=!scr&&S.settings&&S.settings.setupDone;
   const yrs=[];for(let y=new Date().getFullYear()-1;y<=new Date().getFullYear()+2;y++)yrs.push(y);
-  const sync='<span class="sync">Gemmes i denne browser</span>';
+  let sync='<span class="sync">Gemmes i denne browser</span>';
+  if(mode==='cloud'){
+    if(scr)sync=C.user?`<span class="sync">${esc(C.user.email||'')}</span>`:'';
+    else{
+      const opts=C.gardens.map(g=>`<option value="${esc(g.id)}" ${g.id===C.gid?'selected':''}>${esc(g.name)}</option>`).join('')+'<option value="__new">+ Ny have…</option>';
+      sync=`<select id="garden-switch" class="gsel" aria-label="Vælg have">${opts}</select>${C.offline?'<span class="sync warn">Offline · kun visning</span>':(C.role==='viewer'?'<span class="sync warn">Kun visning</span>':'')}`;
+    }
+  }
   $('#top').innerHTML=`<div class="brand">${LOGO}
     <div style="min-width:0"><div class="brand-name">Køkkenhaven</div><div class="garden-name">${esc(s.name)}</div></div></div>
     <div class="top-right">${sync}${setup?`<label class="season">Sæson <select id="season">${yrs.map(y=>`<option ${y===ui.year?'selected':''}>${y}</option>`).join('')}</select></label>`:''}</div>`;
@@ -240,7 +430,10 @@ function renderTop(){
 }
 function render(){
   renderTop();
+  document.body.classList.toggle('ro',mode==='cloud'&&!C.screen&&!canEdit());
   const v=$('#view');
+  if(mode==='cloud'&&C.screen){v.innerHTML=viewCloud();$('#tabs').innerHTML='';return}
+  if(!(S.settings&&S.settings.setupDone)&&!canEdit()){v.innerHTML='<div class="card"><h3>Haven er ikke sat op endnu</h3><p class="hint">Ejeren af haven har ikke tegnet nogen bede endnu. Kom tilbage senere.</p></div>';return}
   if(!(S.settings&&S.settings.setupDone)){v.innerHTML=viewSetup();return}
   if(ui.view==='bed'&&!S.beds[ui.bedPage]){ui.view='have'}
   if(ui.view==='plante'&&!allCrops()[ui.cropPage]){ui.view='planter'}
@@ -588,7 +781,8 @@ function viewSettings(){
   const w=ui.confirm==='wipe';
   return `<div class="page-head"><div><h2>Indstillinger</h2></div></div>
   <div style="display:flex;flex-direction:column;gap:16px;max-width:640px">
-  <div class="card" style="display:flex;flex-direction:column;gap:14px">${settingsFields(ui.draft)}<div><button class="btn primary" data-act="save-settings">Gem indstillinger</button></div></div>
+  ${cloudCards()}
+  ${canEdit()?`<div class="card" style="display:flex;flex-direction:column;gap:14px">${settingsFields(ui.draft)}<div><button class="btn primary" data-act="save-settings">Gem indstillinger</button></div></div>`:''}
   <div class="card" style="display:flex;flex-direction:column;gap:12px"><h3>Todoist</h3>
    <p class="hint">Opgaverne kan sendes til dit eget Todoist. Kopiér dit personlige token fra Todoist under Indstillinger → Integrationer → Udvikler, og sæt det ind her.</p>
    <label class="fld"><span>Token</span><input type="password" id="td-token" autocomplete="off" spellcheck="false" placeholder="${tdOn()?'Token er gemt – skriv et nyt for at skifte':'Indsæt token'}"></label>
@@ -597,11 +791,56 @@ function viewSettings(){
    <div class="row"><button class="btn primary" data-act="td-save" ${ui.tdBusy?'disabled':''}>${tdOn()?'Gem og test forbindelse':'Forbind'}</button>${tdOn()?'<button class="btn" data-act="td-clear">Fjern token</button>':''}</div>
    ${ui.tdMsg?`<p class="hint">${esc(ui.tdMsg)}</p>`:''}</div>
   <div class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Data</h3>
-   <p class="hint">Haven gemmes i denne browser på denne enhed. Hent en sikkerhedskopi for at flytte den til en anden enhed eller for at være på den sikre side.</p>
-   <div class="row"><button class="btn" data-act="backup">Hent sikkerhedskopi</button><label class="btn" for="restore-file" style="cursor:pointer">Gendan fra fil</label><input type="file" id="restore-file" accept="application/json,.json" hidden></div>
+   <p class="hint">${mode==='cloud'?'Haven ligger i skyen og deles med dem, du har inviteret. Hent en sikkerhedskopi for at være på den sikre side.':'Haven gemmes i denne browser på denne enhed. Hent en sikkerhedskopi for at flytte den til en anden enhed eller for at være på den sikre side.'}</p>
+   <div class="row"><button class="btn" data-act="backup">Hent sikkerhedskopi</button>${mode==='local'?'<label class="btn" for="restore-file" style="cursor:pointer">Gendan fra fil</label><input type="file" id="restore-file" accept="application/json,.json" hidden>':''}</div>
    ${ui.importData?`<div class="warn-box">Filen indeholder ${Object.keys(ui.importData.beds).length} bede og ${Object.keys(ui.importData.plantings).length} plantninger. Det erstatter haven, som den er nu.<div class="row" style="margin-top:8px"><button class="btn danger armed" data-act="restore-ok">Erstat haven</button><button class="btn" data-act="restore-cancel">Annullér</button></div></div>`:''}
-   <div class="row"><button class="btn" data-act="load-example">Tilføj eksempelhave</button>
-   <button class="btn danger${w?' armed':''}" data-act="wipe">${w?'Bekræft: slet alt':'Slet hele haven'}</button></div></div></div>`;
+   ${mode==='local'||C.role==='owner'?`<div class="row"><button class="btn" data-act="load-example">Tilføj eksempelhave</button>
+   <button class="btn danger${w?' armed':''}" data-act="wipe">${w?'Bekræft: tøm haven':'Tøm hele haven'}</button></div>`:''}</div></div>`;
+}
+
+/* ----- Skyen: skærme og deling ----- */
+function viewCloud(){
+  const sc=C.screen,msg=C.msg?`<p class="warn-box" role="alert">${esc(C.msg)}</p>`:'';
+  const wrap=h=>`<div class="setup"><div class="card" style="display:flex;flex-direction:column;gap:14px;max-width:480px;margin:24px auto">${h}</div></div>`;
+  if(sc==='loading')return `<div class="loading">Henter din have…</div>`;
+  if(sc==='error')return wrap(`<h3>Noget gik galt</h3><p class="hint">${esc(C.msg||'Kunne ikke hente haven.')}</p><div class="row"><button class="btn primary" data-act="c-retry">Prøv igen</button>${C.user?'<button class="btn" data-act="c-logout">Log ud</button>':''}</div>`);
+  if(sc==='login'){
+    const j=C.joinInfo?`<div class="warn-box">Du er inviteret til haven «${esc(C.joinInfo.garden_name)}» (${esc(roleName(C.joinInfo.role).toLowerCase())}). Log ind for at komme med.</div>`:'';
+    return wrap(`<h2>Log ind</h2>${j}
+      ${C.codeSent?`<p class="hint">Vi har sendt en kode til <b>${esc(C.mail)}</b>. Skriv den her. Tjek også spam.</p>
+       <label class="fld"><span>Kode</span><input id="auth-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Koden fra mailen" autofocus></label>
+       ${msg}<div class="row"><button class="btn primary" data-act="c-verify" ${C.busy?'disabled':''}>${C.busy?'Tjekker…':'Log ind'}</button><button class="btn" data-act="c-resend">Brug en anden mail / send igen</button></div>`
+      :`<p class="hint">Skriv din e-mail, så sender vi en engangskode. Ingen adgangskode at huske.</p>
+       <label class="fld"><span>E-mail</span><input id="auth-mail" type="email" autocomplete="email" value="${esc(C.mail)}" placeholder="dig@eksempel.dk"></label>
+       ${msg}<div class="row"><button class="btn primary" data-act="c-send" ${C.busy?'disabled':''}>${C.busy?'Sender…':'Send kode'}</button></div>`}
+      <p class="hint"><button class="btn small" data-act="c-local">Brug kun på denne enhed uden login</button></p>`);
+  }
+  if(sc==='nogarden'||sc==='newgarden'){
+    const loc=sc==='nogarden'||true?readLocalData():null;
+    return wrap(`<h2>${sc==='nogarden'?'Velkommen':'Ny have'}</h2>
+      <p class="hint">${sc==='nogarden'?'Du har ikke nogen have endnu. Opret en, eller bliv inviteret til en andens.':'Opret en ekstra have. Du kan invitere andre bagefter.'}</p>
+      <label class="fld"><span>Navn på haven</span><input id="ng-name" value="${esc(C.newName)}" placeholder="Min køkkenhave"></label>${msg}
+      <div class="row"><button class="btn primary" data-act="c-create" ${C.busy?'disabled':''}>Opret have</button>${loc?`<button class="btn" data-act="c-import" ${C.busy?'disabled':''}>Opret med haven fra denne enhed (${Object.keys(loc.beds).length} bede)</button>`:''}${sc==='newgarden'?'<button class="btn" data-act="c-cancelnew">Annullér</button>':''}</div>
+      ${sc==='nogarden'?'<p class="hint"><button class="btn small" data-act="c-logout">Log ud</button></p>':''}`);
+  }
+  return '';
+}
+function cloudCards(){
+  if(mode==='local')return cloudConfigured?`<div class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Deling og flere brugere</h3><p class="hint">Log ind for at gemme haven i skyen, få den på flere enheder og invitere andre til at se eller ændre i den.</p><div class="row"><button class="btn primary" data-act="c-cloudlogin">Log ind</button></div></div>`:'';
+  const owner=C.role==='owner',g=C.gardens.find(x=>x.id===C.gid)||{};
+  const mem=C.members.map(m=>{const me=m.user_id===C.user.id,lab=esc(m.email||'Ukendt')+(me?' (dig)':'');
+    if(owner&&!me)return `<div class="mrow"><span>${lab}</span><span class="row"><select data-member="${esc(m.user_id)}" aria-label="Rolle"><option value="editor" ${m.role==='editor'?'selected':''}>Kan ændre</option><option value="viewer" ${m.role==='viewer'?'selected':''}>Kun se</option></select><button class="btn small danger" data-act="c-remove" data-id="${esc(m.user_id)}">Fjern</button></span></div>`;
+    return `<div class="mrow"><span>${lab}</span><span class="tag">${esc(roleName(m.role))}</span></div>`}).join('');
+  const inv=C.invites.map(i=>`<div class="mrow"><span>${esc(roleName(i.role))} · udløber ${esc(String(i.expires_at).slice(0,10))}</span><span class="row"><button class="btn small" data-act="c-copy" data-token="${esc(i.token)}">Kopiér link</button><button class="btn small danger" data-act="c-revoke" data-token="${esc(i.token)}">Træk tilbage</button></span></div>`).join('');
+  return `<div class="card" style="display:flex;flex-direction:column;gap:12px"><h3>Konto</h3>
+   <p class="hint">Logget ind som <b>${esc(C.user.email||'')}</b>. Du er <b>${esc(roleName(C.role).toLowerCase())}</b> i «${esc(g.name||'')}».</p>
+   <div class="row"><button class="btn" data-act="c-logout">Log ud</button>${owner?'':'<button class="btn danger'+(ui.confirm==='leave'?' armed':'')+'" data-act="c-leave">'+(ui.confirm==='leave'?'Bekræft: forlad haven':'Forlad haven')+'</button>'}</div></div>
+  <div class="card" style="display:flex;flex-direction:column;gap:12px"><h3>Deling</h3>
+   ${C.offline?'<p class="hint">Du er offline. Deling kan ses, når du har net igen.</p>':`<div class="mlist">${mem||'<p class="hint">Henter…</p>'}</div>
+   ${owner?`<h3 style="margin-top:6px">Inviter</h3><p class="hint">Opret et link og send det til personen. Vedkommende logger ind med sin mail og kommer ind i haven.</p>
+   <div class="row"><select id="inv-role" aria-label="Rolle for den inviterede"><option value="editor">Kan ændre</option><option value="viewer">Kun se</option></select><button class="btn primary" data-act="c-invite">Opret invitationslink</button></div>
+   ${ui.inviteMsg?`<p class="hint">${esc(ui.inviteMsg)}</p>`:''}${inv?`<div class="mlist">${inv}</div>`:''}
+   <div class="row" style="margin-top:6px"><button class="btn danger${ui.confirm==='delgarden'?' armed':''}" data-act="c-delgarden">${ui.confirm==='delgarden'?'Bekræft: slet haven for alle':'Slet haven helt'}</button></div>`:''}`}</div>`;
 }
 function viewSetup(){
   if(!ui.draft)ui.draft=JSON.parse(JSON.stringify(ST()));
@@ -625,6 +864,9 @@ function viewSetup(){
 }
 
 /* ---------- Actions ---------- */
+const WRITE_ACTS=new Set(['add-bed','start-add','pick-crop','choose-crop','edit-planting','after-planting','del-planting','save-planting','save-bed','del-bed','add-place','save-settings','setup-next','setup-back','setup-add-bed','setup-del-bed','setup-done','load-example','wipe','restore-ok','crop-save','crop-reset','crop-del','crop-add','toggle-move','sel-all','sel-rot','sel-free','sel-clear']);
+{const st=document.createElement('style');st.textContent=[...WRITE_ACTS].map(a=>`body.ro [data-act="${a}"]`).join(',')+',body.ro .selbtn,body.ro label[for=restore-file]{display:none!important}body.ro [data-task]{pointer-events:none;opacity:.6}';document.head.appendChild(st)}
+async function copyLink(tok){const url=location.origin+location.pathname+'#join-'+tok;try{await navigator.clipboard.writeText(url);toast('Invitationslinket er kopieret')}catch(e){ui.inviteMsg=url;render()}}
 function placeBed(w,h){
   const bs=bedsSorted();if(!bs.length)return{x:0,y:0};
   const right=Math.max(...bs.map(b=>b.x+b.w)),top=Math.min(...bs.map(b=>b.y));
@@ -687,7 +929,27 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-act]');if(!t)return;
   const act=t.dataset.act;
   if(!['del-planting','del-bed','wipe','crop-del'].includes(act))ui.confirm=null;
+  if(WRITE_ACTS.has(act)&&!canEdit()){toast(roMsg());return}
   switch(act){
+    case 'c-send':await sendCode();break;
+    case 'c-verify':await verifyCode();break;
+    case 'c-resend':C.codeSent=false;C.msg='';render();break;
+    case 'c-local':lsSet('kh-mode','local');location.reload();break;
+    case 'c-cloudlogin':lsDel('kh-mode');location.reload();break;
+    case 'c-retry':location.reload();break;
+    case 'c-logout':{try{await sb.auth.signOut()}catch(e){}resetCloud();C.screen='login';await loadJoinInfo();render();break}
+    case 'c-create':{const i=$('#ng-name');C.newName=i?i.value:'';await createGarden(C.newName,false);break}
+    case 'c-import':{const i=$('#ng-name');C.newName=i?i.value:'';await createGarden(C.newName,true);break}
+    case 'c-cancelnew':C.screen='';C.msg='';render();break;
+    case 'c-invite':{const role=$('#inv-role').value;
+      const r=await sb.from('invites').insert({garden_id:C.gid,role}).select('token').single();
+      if(r.error){toast('Kunne ikke oprette invitation: '+errText(r.error));break}
+      ui.inviteMsg='';await refreshSharing();render();await copyLink(r.data.token);break}
+    case 'c-copy':await copyLink(t.dataset.token);break;
+    case 'c-revoke':{const r=await sb.from('invites').update({revoked:true}).eq('token',t.dataset.token);if(r.error)toast(errText(r.error));await refreshSharing();render();break}
+    case 'c-remove':{const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',t.dataset.id);if(r.error)toast(errText(r.error));await refreshSharing();render();break}
+    case 'c-leave':if(ui.confirm==='leave'){ui.confirm=null;const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',C.user.id);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');await afterLogin();ui.view='have';location.hash='#have'}else{ui.confirm='leave';render()}break;
+    case 'c-delgarden':if(ui.confirm==='delgarden'){ui.confirm=null;const r=await sb.from('gardens').delete().eq('id',C.gid);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');lsDel('kh-cache-'+C.gid);await afterLogin();ui.view='have';location.hash='#have';toast('Haven er slettet')}else{ui.confirm='delgarden';render()}break;
     case 'add-bed':{const n=bedsSorted().length+1;const id=await addBed('Bed '+n,120,300,'jord');openBed(id,{settings:true});toast('Nyt bed – giv det navn og mål');break}
     case 'open-bed':openBed(t.dataset.id);break;
     case 'start-add':startForm([],null,true);renderPlan();renderPanel();focusPanel();break;
@@ -752,6 +1014,8 @@ document.addEventListener('click',async e=>{
 
 document.addEventListener('change',async e=>{
   const t=e.target;
+  if(t.id==='garden-switch'){await switchGarden(t.value);return}
+  if(t.dataset.member){const r=await sb.from('garden_members').update({role:t.value}).eq('garden_id',C.gid).eq('user_id',t.dataset.member);if(r.error)toast(errText(r.error));await refreshSharing();render();return}
   if(t.id==='season'){ui.year=+t.value;ui.viewDay=defaultViewDay(ui.year);ui.form=null;ui.sel=null;render();return}
   if(t.id==='restore-file'){const f=t.files&&t.files[0];if(!f)return;try{ui.importData=parseBackup(await f.text())}catch(err){ui.importData=null;toast(err.message||'Kunne ikke læse filen')}t.value='';render();return}
   if(t.dataset.task){const[pid,k]=t.dataset.task.split('|');const p=S.plantings[pid];if(!p)return;await put('plantings',pid,{...p,done:{...(p.done||{}),[k]:t.checked}});tdMirror(pid,k,t.checked);return}
@@ -836,15 +1100,46 @@ document.addEventListener('pointerup',async()=>{
   renderPlan();renderPanel();
 });
 document.addEventListener('pointercancel',()=>{drag=null});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target&&e.target.id;if(id==='auth-mail')sendCode();else if(id==='auth-code')verifyCode();else if(id==='ng-name'){C.newName=e.target.value;createGarden(C.newName,false)}});
+
+async function init(){
+  loadTD();
+  const h0=location.hash.startsWith('#join-')?location.hash.slice(6):null;
+  if(h0&&cloudConfigured){lsSet('kh-join',h0);lsDel('kh-mode');try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}ui.view='have'}
+  if(!cloudConfigured||lsGet('kh-mode')==='local'){mode='local';loadLocal();render();return}
+  mode='cloud';C.screen='loading';render();
+  try{
+    if(!window.supabase)await loadScript(SB_SRC);
+    sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  }catch(e){
+    const last=JSON.parse(lsGet('kh-last')||'null');
+    if(last&&lsGet('kh-cache-'+last.gid)){
+      const j=JSON.parse(lsGet('kh-cache-'+last.gid));
+      C.user={id:last.uid,email:last.email};C.gardens=[{id:last.gid,name:j.name||'Min have',role:j.role||'viewer'}];
+      Object.assign(S,emptyS(),j.S);C.gid=last.gid;C.role=j.role;C.offline=true;C.screen='';render();toast('Ingen forbindelse. Viser det, der sidst blev hentet.');return;
+    }
+    C.screen='error';C.msg='Kunne ikke starte login. Tjek din internetforbindelse.';render();return;
+  }
+  sb.auth.onAuthStateChange((ev,sess)=>{
+    if(ev==='SIGNED_OUT'){resetCloud();render();return}
+    if(sess&&sess.user&&(!C.user||C.user.id!==sess.user.id))setTimeout(()=>onSignedIn(sess.user),0);
+  });
+  let sess=null;
+  try{const r=await sb.auth.getSession();sess=r.data&&r.data.session}catch(e){}
+  if(sess){await onSignedIn(sess.user)}
+  else{C.screen='login';await loadJoinInfo();render()}
+}
 
 /* ---------- Routing ---------- */
 function route(){
-  const h=location.hash.slice(1);ui.confirm=null;ui.tdMsg='';
+  const h=location.hash.slice(1);ui.confirm=null;ui.tdMsg='';ui.inviteMsg='';
+  if(h.startsWith('join-')&&cloudConfigured){handleJoin(h.slice(5));return}
   if(h.startsWith('bed-')){const id=h.slice(4);if(ui.bedPage!==id){ui.form=null;ui.sel=null;ui.editId=null;ui.pid=null;ui.bedSetOpen=false}ui.bedPage=id;ui.view='bed';ui.move=false}
   else if(h.startsWith('plante-')){const id=h.slice(7);if(ui.cropPage!==id)ui.cropDraft=null;ui.cropPage=id;ui.view='plante'}
   else ui.view=['have','opgaver','oversigt','planter','indstillinger'].includes(h)?h:'have';
   if(ui.view!=='indstillinger'&&S.settings&&S.settings.setupDone)ui.draft=null;
   render();window.scrollTo(0,0);
+  if(ui.view==='indstillinger'&&mode==='cloud'&&C.gid)refreshSharing().then(render).catch(()=>{});
 }
 window.addEventListener('hashchange',route);
 let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(ui.view==='have'||ui.view==='bed')renderPlan()},150)});

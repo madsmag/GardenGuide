@@ -222,3 +222,8 @@ details.bedset[open] summary{margin-bottom:12px}
 .crop-chosen b{flex:1}
 .bed.dragging{opacity:.85}
 .bed.dragging .bed-bg{stroke:var(--accent);stroke-width:3}
+.gsel{width:auto;max-width:180px;padding:4px 8px;font-size:13px}
+.mlist{display:flex;flex-direction:column;gap:6px}
+.mrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.mrow:last-child{border-bottom:0}
+.mrow .row{gap:6px}

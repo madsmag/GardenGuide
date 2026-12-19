@@ -39,7 +39,7 @@ create table if not exists public.invites (
 );
 
 create or replace function public.touch_updated_at() returns trigger
-language plpgsql as $$ begin new.updated_at = now(); return new; end $$;
+language plpgsql set search_path = public as $$ begin new.updated_at = now(); return new; end $$;
 drop trigger if exists garden_items_touch on public.garden_items;
 create trigger garden_items_touch before update on public.garden_items
   for each row execute function public.touch_updated_at();
@@ -136,7 +136,10 @@ revoke all on function public.accept_invite(text) from public, anon;
 grant execute on function public.create_garden(text, jsonb) to authenticated;
 grant execute on function public.accept_invite(text) to authenticated;
 grant execute on function public.invite_info(text) to anon, authenticated;
+revoke all on function public.is_member(uuid), public.can_edit(uuid), public.is_owner(uuid) from public, anon;
+revoke all on function public.invite_info(text) from public;
 grant execute on function public.is_member(uuid), public.can_edit(uuid), public.is_owner(uuid) to authenticated;
+grant select, insert, update, delete on public.gardens, public.garden_members, public.garden_items, public.invites to authenticated;
 
 -- Live opdatering mellem enheder og brugere.
 do $$ begin

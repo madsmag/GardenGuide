@@ -1,5 +1,7 @@
 # Flere brugere og deling (Supabase)
 
+> Status: projektet «Koekkenhaven» er oprettet, databasen er sat op, og `config.js` peger på det. Det eneste, der mangler, er punkt 2 (*Confirm email* fra).
+
 Uden opsætning her virker Køkkenhaven som før: haven ligger i browseren på én enhed.
 Når du udfylder `config.js`, kan man **logge ind med e-mail og kode**, have **flere haver** og **invitere andre** (kan ændre / kun se).
 Det koster ikke noget på Supabase' gratis plan.

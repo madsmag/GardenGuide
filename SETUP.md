@@ -28,7 +28,6 @@ Commit og push. Nøglen er offentlig ment; det er adgangsreglerne (RLS) i databa
 - Første gang: log ind → *Opret have* (eller *Opret med haven fra denne enhed* for at tage din nuværende lokale have med).
 - **Indstillinger → Deling**: vælg *Kan ændre* eller *Kun se* → *Opret invitationslink* → send linket. Modtageren logger ind med sin mail og er med. Du kan ændre rolle, fjerne personer og trække links tilbage.
 - Skift have øverst til højre. Alle kan have flere haver.
-- Todoist-token gemmes stadig kun i din egen browser og deles aldrig.
 
 ## Begrænsninger
 - Ændringer fra andre dukker op live. Er du offline, kan du se den sidst hentede have, men ikke ændre.

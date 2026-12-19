@@ -39,20 +39,9 @@ Appen advarer, når samme plantefamilie plantes på de samme felter inden for fa
 
 Haven gemmes i browserens `localStorage` på den enhed, du bruger. Under **Indstillinger → Data** kan du hente en sikkerhedskopi som en JSON-fil og gendanne den på en anden enhed.
 
-## Todoist
-
-Under **Indstillinger → Todoist** indsætter du dit personlige token (Todoist → Indstillinger → Integrationer → Udvikler). Appen kalder Todoists API direkte fra browseren.
-
-- **Send til Todoist** opretter opgaverne med forfaldsdato i et projekt (standard «Køkkenhave»). Allerede sendte opgaver bliver ikke oprettet igen, og ændrer du en dato, opdateres opgaven.
-- **Hent status** markerer opgaver som udført i appen, når de er afkrydset i Todoist.
-- Afkrydser du en opgave i appen, lukkes den også i Todoist.
-
-Tokenet gemmes kun i din browser og giver fuld adgang til din Todoist. Behandl det som en adgangskode.
-
 ## Plan
 
 - Login og database (fx Supabase), så haven følger med på tværs af enheder, og så flere kan have deres egne haver.
-- «Log ind med Todoist» (kræver en lille serverfunktion).
 
 ## Flere brugere og deling
 Se [SETUP.md](SETUP.md) for at slå login, flere haver og invitationer til (Supabase, gratis).

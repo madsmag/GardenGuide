@@ -63,11 +63,12 @@ const LOGO=`<svg class="logo" width="32" height="32" viewBox="0 0 32 32" aria-hi
 /* ---------- State ---------- */
 const S={settings:null,beds:{},plantings:{},crops:{}};
 const nowM=new Date().getMonth();
-const ui={view:'have',bedPage:null,cropPage:null,cropDraft:null,year:new Date().getFullYear()+(nowM>=8?1:0),viewDay:null,sel:null,pid:null,form:null,editId:null,move:false,showDone:false,confirm:null,draft:null,setupStep:0,lastCrop:'',bedSetOpen:false,q:'',tdBusy:false,pickingCrop:false,cropQ:'',selMode:false,tdMsg:'',importData:null};
+const ui={view:'have',bedPage:null,cropPage:null,cropDraft:null,year:new Date().getFullYear()+(nowM>=8?1:0),viewDay:null,sel:null,pid:null,form:null,editId:null,move:false,showDone:false,confirm:null,draft:null,setupStep:0,lastCrop:'',bedSetOpen:false,q:'',pickingCrop:false,cropQ:'',selMode:false,importData:null};
 
 function ST(){return Object.assign({name:'Min køkkenhave',lastFrost:'05-15',places:['Vindueskarm']},S.settings||{})}
 const lastFrost=y=>`${y}-${ST().lastFrost||'05-15'}`;
-function allCrops(){const m={...DEF};for(const[id,c] of Object.entries(S.crops))m[id]={...(DEF[id]||{}),...c,id};return m}
+let _acSrc=null,_ac=null;
+function allCrops(){if(_ac&&_acSrc===S.crops)return _ac;const m={...DEF};for(const[id,c] of Object.entries(S.crops))m[id]={...(DEF[id]||{}),...c,id};_acSrc=S.crops;_ac=m;return m}
 function crop(id){return allCrops()[id]||{id,name:'Ukendt afgrøde',abbr:'?',fam:'oth',method:'direkte',sowW:0,out:0,gh:0,days:60,harvW:4,spacing:20}}
 const famColor=id=>(FAM[crop(id).fam]||FAM.oth)[1];
 function textOn(hex){const n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;return (0.299*r+0.587*g+0.114*b)>150?'#1B1B1B':'#FFFFFF'}
@@ -113,7 +114,7 @@ function taskRow(t,showWhen=true){
 }
 
 /* ---------- Lagring (browserens localStorage) ---------- */
-const KEY='koekkenhaven-v1',TDKEY='koekkenhaven-todoist';
+const KEY='koekkenhaven-v1';
 function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Kunne ikke gemme i browseren')}}
 function loadLocal(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){S.settings=j.settings||null;S.beds=j.beds||{};S.plantings=j.plantings||{};S.crops=j.crops||{}}}catch(e){}}
 /* ---------- Skyen (Supabase): login, flere haver og deling ---------- */
@@ -316,96 +317,8 @@ function parseBackup(text){
   return{settings:j.settings||null,beds:j.beds||{},plantings:j.plantings||{},crops:j.crops||{}};
 }
 
-/* ---------- Todoist (personligt token, kald direkte fra browseren) ---------- */
-const TD={token:'',projectName:'Køkkenhave',projectId:''};
-function loadTD(){try{Object.assign(TD,JSON.parse(localStorage.getItem(TDKEY)||'{}'))}catch(e){}}
-function saveTD(){try{localStorage.setItem(TDKEY,JSON.stringify(TD))}catch(e){toast('Kunne ikke gemme Todoist-indstillinger')}}
-const tdOn=()=>!!TD.token;
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function tdApi(method,path,body){
-  if(!TD.token){const e=new Error('Todoist er ikke sat op');e.code='auth';throw e}
-  for(let i=0;i<3;i++){
-    let r;
-    try{r=await fetch('https://api.todoist.com/api/v1'+path,{method,headers:{'Authorization':'Bearer '+TD.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined})}
-    catch(_){const e=new Error('Kunne ikke nå Todoist. Tjek din internetforbindelse.');e.code='net';throw e}
-    if(r.status===429){await sleep(Math.min((+r.headers.get('Retry-After')||2)*1000,8000));continue}
-    if(r.status===401||r.status===403){const e=new Error('Todoist afviste tokenet. Tjek at det er kopieret rigtigt.');e.code='auth';throw e}
-    if(r.status===404){const e=new Error('Ikke fundet i Todoist');e.code='404';throw e}
-    if(!r.ok){const e=new Error('Todoist svarede '+r.status);e.code=String(r.status);throw e}
-    if(r.status===204)return null;
-    try{return await r.json()}catch(_){return null}
-  }
-  const e=new Error('For mange kald til Todoist. Prøv igen om lidt.');e.code='429';throw e;
-}
-async function tdEnsureProject(){
-  if(TD.projectId){try{await tdApi('GET','/projects/'+TD.projectId);return TD.projectId}catch(e){if(e.code!=='404')throw e;TD.projectId=''}}
-  let cursor='',found=null;
-  do{
-    const res=await tdApi('GET','/projects'+(cursor?'?cursor='+encodeURIComponent(cursor):''));
-    const list=Array.isArray(res)?res:((res&&res.results)||[]);
-    found=list.find(p=>p.name===TD.projectName)||null;
-    cursor=(!found&&res&&!Array.isArray(res)&&res.next_cursor)||'';
-  }while(cursor&&!found);
-  if(!found)found=await tdApi('POST','/projects',{name:TD.projectName});
-  TD.projectId=found.id;saveTD();return found.id;
-}
-const tdBody=t=>({content:t.txt,description:[t.sub,'Fra Køkkenhaven'].filter(Boolean).join(' · '),due_date:t.d});
-const TDMAPKEY='koekkenhaven-tdmap';
-function tdMapAll(){try{return JSON.parse(lsGet(TDMAPKEY)||'{}')}catch(e){return{}}}
-const tdKey=()=>mode==='cloud'?(C.gid||'x'):'local';
-function tdGet(pid,k){const m=tdMapAll()[tdKey()],r=m&&m[pid]&&m[pid][k];if(r)return r;const p=S.plantings[pid];return mode==='local'&&p&&p.td&&p.td[k]||null}
-function tdSet(pid,k,rec){const a=tdMapAll(),key=tdKey();a[key]=a[key]||{};a[key][pid]={...(a[key][pid]||{}),[k]:rec};lsSet(TDMAPKEY,JSON.stringify(a))}
-function tdEntries(){const out=[],m=tdMapAll()[tdKey()]||{};for(const [pid,o] of Object.entries(m))for(const [k,rec] of Object.entries(o))out.push([pid,k,rec]);
-  if(mode==='local')for(const [pid,p] of Object.entries(S.plantings))for(const [k,rec] of Object.entries(p.td||{}))if(!(m[pid]&&m[pid][k]))out.push([pid,k,rec]);return out}
-function tdRec(t){return tdGet(t.pid,t.k)}
-function tdState(t){const r=tdRec(t);return !r?'new':(r.d===t.d&&r.txt===t.txt?'sent':'changed')}
-function tdPlan(tasks){const o={new:0,changed:0,sent:0};tasks.forEach(t=>o[tdState(t)]++);return o}
-function upcomingTasks(){const m=monday(TODAY);return allTasks().filter(t=>!t.done&&t.d>=m)}
-async function tdSend(tasks){
-  if(ui.tdBusy)return;ui.tdBusy=true;ui.tdMsg='Sender til Todoist…';render();
-  const res={created:0,updated:0,failed:0};let fatal=null;
-  try{
-    const pid=await tdEnsureProject();
-    for(const t of tasks){
-      const st=tdState(t);if(st==='sent')continue;
-      const p=S.plantings[t.pid];if(!p)continue;
-      const rec=tdRec(t);let id=rec&&rec.id;
-      try{
-        if(st==='changed'){
-          try{await tdApi('POST','/tasks/'+id,tdBody(t));res.updated++}
-          catch(e){if(e.code!=='404')throw e;const r=await tdApi('POST','/tasks',{...tdBody(t),project_id:pid});id=r.id;res.created++}
-        }else{const r=await tdApi('POST','/tasks',{...tdBody(t),project_id:pid});id=r.id;res.created++}
-        tdSet(t.pid,t.k,{id,d:t.d,txt:t.txt});
-      }catch(e){if(e.code==='auth'||e.code==='net'||e.code==='429'){fatal=e;break}res.failed++}
-    }
-  }catch(e){fatal=e}
-  ui.tdBusy=false;
-  const bits=[];if(res.created)bits.push(`${res.created} ${plural(res.created,'opgave','opgaver')} oprettet`);if(res.updated)bits.push(`${res.updated} opdateret`);if(res.failed)bits.push(`${res.failed} fejlede`);
-  ui.tdMsg=fatal?(bits.length?bits.join(', ')+'. ':'')+fatal.message:(bits.join(', ')||'Alt er allerede i Todoist.');
-  render();
-}
-async function tdPull(){
-  if(ui.tdBusy)return;ui.tdBusy=true;ui.tdMsg='Henter status fra Todoist…';render();
-  let n=0,fatal=null;
-  try{
-    if(!canEdit())throw new Error(roMsg());
-    for(const [pid,k,rec] of tdEntries()){
-      if(!S.plantings[pid]||(S.plantings[pid].done||{})[k]||!rec.id)continue;
-      try{
-        const r=await tdApi('GET','/tasks/'+rec.id);
-        if(r&&(r.checked===true||r.completed_at)){const cur=S.plantings[pid];await put('plantings',pid,{...cur,done:{...(cur.done||{}),[k]:true}},true);n++}
-      }catch(e){if(e.code==='auth'||e.code==='net'||e.code==='429'){fatal=e;break}}
-    }
-  }catch(e){fatal=e}
-  ui.tdBusy=false;
-  ui.tdMsg=fatal?fatal.message:(n?`${n} ${plural(n,'opgave','opgaver')} markeret som udført`:'Ingen nye udførte opgaver i Todoist.');
-  render();
-}
-async function tdMirror(pid,k,checked){
-  if(!tdOn())return;const rec=tdGet(pid,k);if(!rec)return;
-  try{await tdApi('POST','/tasks/'+rec.id+(checked?'/close':'/reopen'))}catch(e){toast('Kunne ikke opdatere Todoist: '+e.message)}
-}
-
+/* Rydder en gammel Todoist-token væk fra denne browser */
+function purgeTodoist(){lsDel('koekkenhaven-todoist');lsDel('koekkenhaven-tdmap')}
 
 /* ---------- Render ---------- */
 function renderTop(){
@@ -650,7 +563,6 @@ function focusPanel(){
   if(innerWidth<=920||r.top<0||r.bottom>innerHeight)p.scrollIntoView({behavior:'smooth',block:'start'});
   const i=$('#crop-find');if(i&&!matchMedia('(pointer:coarse)').matches)i.focus({preventScroll:true});
 }
-function tdLabel(tasks){const o=tdPlan(tasks),n=o.new+o.changed;return n?`Send ${n} ${plural(n,'opgave','opgaver')} til Todoist`:'Alt er i Todoist'}
 function panelPlanting(){
   const p={...S.plantings[ui.pid],id:ui.pid},c=crop(p.cropId),b=S.beds[p.bedId];
   const ts=tasksFor(p);const del=ui.confirm==='pl:'+p.id;
@@ -658,18 +570,11 @@ function panelPlanting(){
     <p class="hint">${(p.cells||[]).length} felter${b?` · ca. ${plantsEstimate(b,(p.cells||[]).length,c)} planter`:''}</p></div><button class="x" data-act="close-panel" aria-label="Luk">×</button></div>
   ${(()=>{const r=rotation(p.bedId,p.cells||[],p.cropId,yearOf(p),p.id);return r.length?`<div class="warn-box">${esc(rotationText(r,p.cropId))}</div>`:''})()}
   <div class="tasks">${ts.map(t=>taskRow(t)).join('')}</div>
-  ${tdOn()?`<div class="row"><button class="btn small" data-act="td-send-planting" ${ui.tdBusy?'disabled':''}>${tdLabel(ts.filter(t=>!t.done))}</button>${ui.tdMsg?`<span class="hint">${esc(ui.tdMsg)}</span>`:''}</div>`:''}
   <div class="row"><button class="btn small" data-act="edit-planting">Ret</button><button class="btn small" data-act="after-planting">Plant efter denne</button>
   <button class="btn small danger${del?' armed':''}" data-act="del-planting">${del?'Bekræft sletning':'Slet'}</button></div>`;
 }
 
 /* ----- Opgaver ----- */
-function todoistBar(){
-  if(!tdOn())return `<div class="card td-bar"><div><b>Todoist</b><p class="hint">Send opgaverne til Todoist, så de dukker op på din telefon med forfaldsdato.</p></div><a class="btn" href="#indstillinger">Forbind Todoist</a></div>`;
-  const up=upcomingTasks(),o=tdPlan(up),n=o.new+o.changed;
-  return `<div class="card td-bar"><div><b>Todoist</b><p class="hint">${ui.tdMsg?esc(ui.tdMsg):(n?`${o.new?`${o.new} nye`:''}${o.new&&o.changed?' og ':''}${o.changed?`${o.changed} med ændret dato`:''} klar til at blive sendt til projektet «${esc(TD.projectName)}».`:'Alle kommende opgaver er i Todoist.')}</p></div>
-  <div class="row"><button class="btn primary" data-act="td-send" ${ui.tdBusy||!n?'disabled':''}>Send til Todoist</button><button class="btn" data-act="td-pull" ${ui.tdBusy?'disabled':''}>Hent status</button></div></div>`;
-}
 function viewTasks(){
   const all=allTasks().filter(t=>ui.showDone||!t.done),m=monday(TODAY);
   const late=all.filter(t=>t.d<m&&!t.done&&t.kind!=='clear');
@@ -677,7 +582,6 @@ function viewTasks(){
   const keys=Object.keys(groups).sort();
   return `<div class="page-head"><div><h2>Opgaver</h2><p class="muted">Alt der skal forspires, prikles, afhærdes, udplantes og høstes, uge for uge.</p></div>
   <label class="row" style="font-size:14px"><input type="checkbox" id="showdone" ${ui.showDone?'checked':''}> Vis udførte</label></div>
-  ${todoistBar()}
   <div class="weeks">
   ${late.length?`<section class="week late card"><h3>Overskredet <span class="mono">${late.length} opgaver</span></h3><div class="tasks">${late.map(t=>taskRow(t)).join('')}</div></section>`:''}
   ${keys.length?keys.map(k=>`<section class="week card"><h3>${k===m?'Denne uge':'Uge '+isoWeek(k)} <span class="mono">${k===m?'uge '+isoWeek(k)+' · ':''}${fmt(k)} – ${fmt(addDays(k,6))}${D(k).getFullYear()!==D(TODAY).getFullYear()?' '+D(k).getFullYear():''}</span></h3><div class="tasks">${groups[k].map(t=>taskRow(t)).join('')}</div></section>`).join(''):'<div class="card"><p class="hint">Ingen kommende opgaver. Åbn et bed og tilføj en afgrøde, så bygger appen tidsplanen.</p></div>'}
@@ -782,13 +686,6 @@ function viewSettings(){
   <div style="display:flex;flex-direction:column;gap:16px;max-width:640px">
   ${cloudCards()}
   ${canEdit()?`<div class="card" style="display:flex;flex-direction:column;gap:14px">${settingsFields(ui.draft)}<div><button class="btn primary" data-act="save-settings">Gem indstillinger</button></div></div>`:''}
-  <div class="card" style="display:flex;flex-direction:column;gap:12px"><h3>Todoist</h3>
-   <p class="hint">Opgaverne kan sendes til dit eget Todoist. Kopiér dit personlige token fra Todoist under Indstillinger → Integrationer → Udvikler, og sæt det ind her.</p>
-   <label class="fld"><span>Token</span><input type="password" id="td-token" autocomplete="off" spellcheck="false" placeholder="${tdOn()?'Token er gemt – skriv et nyt for at skifte':'Indsæt token'}"></label>
-   <label class="fld"><span>Projekt i Todoist</span><input id="td-project" value="${esc(TD.projectName)}"><small>Oprettes automatisk, hvis det ikke findes.</small></label>
-   <p class="hint">Tokenet gemmes kun i denne browser og giver fuld adgang til din Todoist, så behandl det som en adgangskode. Du kan altid slette det her eller lave et nyt i Todoist.</p>
-   <div class="row"><button class="btn primary" data-act="td-save" ${ui.tdBusy?'disabled':''}>${tdOn()?'Gem og test forbindelse':'Forbind'}</button>${tdOn()?'<button class="btn" data-act="td-clear">Fjern token</button>':''}</div>
-   ${ui.tdMsg?`<p class="hint">${esc(ui.tdMsg)}</p>`:''}</div>
   <div class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Data</h3>
    <p class="hint">${mode==='cloud'?'Haven ligger i skyen og deles med dem, du har inviteret. Hent en sikkerhedskopi for at være på den sikre side.':'Haven gemmes i denne browser på denne enhed. Hent en sikkerhedskopi for at flytte den til en anden enhed eller for at være på den sikre side.'}</p>
    <div class="row"><button class="btn" data-act="backup">Hent sikkerhedskopi</button>${mode==='local'?'<label class="btn" for="restore-file" style="cursor:pointer">Gendan fra fil</label><input type="file" id="restore-file" accept="application/json,.json" hidden>':''}</div>
@@ -986,18 +883,6 @@ document.addEventListener('click',async e=>{
     case 'setup-del-bed':await del('beds',t.dataset.id);break;
     case 'setup-done':{await put('settings',null,{...ST(),setupDone:true},true);ui.draft=null;ui.view='have';if(location.hash!=='#have')location.hash='#have';render();break}
     case 'load-example':await loadExample();break;
-    case 'td-send':await tdSend(upcomingTasks());break;
-    case 'td-send-planting':{const p=S.plantings[ui.pid];if(p)await tdSend(tasksFor({...p,id:ui.pid}).filter(t=>!t.done));break}
-    case 'td-pull':await tdPull();break;
-    case 'td-save':{
-      const tk=$('#td-token').value.trim(),pr=$('#td-project').value.trim()||'Køkkenhave';
-      if(tk)TD.token=tk;if(!TD.token){ui.tdMsg='Indsæt dit token først.';render();break}
-      if(pr!==TD.projectName){TD.projectName=pr;TD.projectId=''}
-      saveTD();ui.tdBusy=true;ui.tdMsg='Tester forbindelsen…';render();
-      try{await tdEnsureProject();ui.tdMsg=`Forbundet. Opgaverne lægges i projektet «${TD.projectName}».`}
-      catch(e){ui.tdMsg=e.message;if(e.code==='auth'){TD.token='';saveTD()}}
-      ui.tdBusy=false;render();break}
-    case 'td-clear':TD.token='';TD.projectId='';saveTD();ui.tdMsg='';render();toast('Token fjernet');break;
     case 'backup':{try{const b=new Blob([backupJSON()],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='koekkenhaven-'+TODAY+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast('Sikkerhedskopi hentet')}catch(e){toast('Kunne ikke lave sikkerhedskopi')}break}
     case 'restore-ok':{const d=ui.importData;ui.importData=null;if(!d)break;S.settings=d.settings;S.beds=d.beds;S.plantings=d.plantings;S.crops=d.crops;saveLocal();ui.draft=null;ui.pid=null;ui.form=null;ui.sel=null;render();toast('Haven er gendannet');break}
     case 'restore-cancel':ui.importData=null;render();break;
@@ -1015,7 +900,7 @@ document.addEventListener('change',async e=>{
   if(t.dataset.member){const r=await sb.from('garden_members').update({role:t.value}).eq('garden_id',C.gid).eq('user_id',t.dataset.member);if(r.error)toast(errText(r.error));await refreshSharing();render();return}
   if(t.id==='season'){ui.year=+t.value;ui.viewDay=defaultViewDay(ui.year);ui.form=null;ui.sel=null;render();return}
   if(t.id==='restore-file'){const f=t.files&&t.files[0];if(!f)return;try{ui.importData=parseBackup(await f.text())}catch(err){ui.importData=null;toast(err.message||'Kunne ikke læse filen')}t.value='';render();return}
-  if(t.dataset.task){const[pid,k]=t.dataset.task.split('|');const p=S.plantings[pid];if(!p)return;await put('plantings',pid,{...p,done:{...(p.done||{}),[k]:t.checked}});tdMirror(pid,k,t.checked);return}
+  if(t.dataset.task){const[pid,k]=t.dataset.task.split('|');const p=S.plantings[pid];if(!p)return;await put('plantings',pid,{...p,done:{...(p.done||{}),[k]:t.checked}});return}
   if(t.id==='showdone'){ui.showDone=t.checked;render();return}
   if(t.dataset.place!==undefined&&ui.draft){readDraft();const s=new Set(ui.draft.places||[]);t.checked?s.add(t.dataset.place):s.delete(t.dataset.place);ui.draft.places=[...s];return}
   if(t.dataset.cf!==undefined||t.name==='cf-method'){readCropForm();if(t.dataset.cf!=='name'&&t.dataset.cf!=='abbr'){const y=window.scrollY;render();window.scrollTo(0,y)}return}
@@ -1100,7 +985,7 @@ document.addEventListener('pointercancel',()=>{drag=null});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target&&e.target.id;if(id==='auth-mail'||id==='auth-pass')doAuth(!!C.signup);else if(id==='ng-name'){C.newName=e.target.value;createGarden(C.newName,false)}});
 
 async function init(){
-  loadTD();
+  purgeTodoist();
   const h0=location.hash.startsWith('#join-')?location.hash.slice(6):null;
   if(h0&&cloudConfigured){lsSet('kh-join',h0);lsDel('kh-mode');try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}ui.view='have'}
   if(!cloudConfigured||lsGet('kh-mode')==='local'){mode='local';loadLocal();render();return}
@@ -1129,7 +1014,7 @@ async function init(){
 
 /* ---------- Routing ---------- */
 function route(){
-  const h=location.hash.slice(1);ui.confirm=null;ui.tdMsg='';ui.inviteMsg='';
+  const h=location.hash.slice(1);ui.confirm=null;ui.inviteMsg='';
   if(h.startsWith('join-')&&cloudConfigured){handleJoin(h.slice(5));return}
   if(h.startsWith('bed-')){const id=h.slice(4);if(ui.bedPage!==id){ui.form=null;ui.sel=null;ui.editId=null;ui.pid=null;ui.bedSetOpen=false}ui.bedPage=id;ui.view='bed';ui.move=false}
   else if(h.startsWith('plante-')){const id=h.slice(7);if(ui.cropPage!==id)ui.cropDraft=null;ui.cropPage=id;ui.view='plante'}

@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.0.0',VERSION_DATE='2026-12-19';
+const VERSION='1.1.0',VERSION_DATE='2026-12-19';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -325,7 +325,8 @@ function purgeTodoist(){lsDel('koekkenhaven-todoist');lsDel('koekkenhaven-tdmap'
 /* ---------- Render ---------- */
 function renderTop(){
   const s=ST(),scr=mode==='cloud'&&C.screen,setup=!scr&&S.settings&&S.settings.setupDone;
-  const yrs=[];for(let y=new Date().getFullYear()-1;y<=new Date().getFullYear()+2;y++)yrs.push(y);
+  const cy=new Date().getFullYear(),pys=plantingsArr().flatMap(p=>[+String(p.bedDate||'').slice(0,4),+String(p.harvestEnd||'').slice(0,4)]).filter(Boolean);
+  const y0=Math.min(cy-1,ui.year,...pys),y1=Math.max(cy+2,ui.year,ui.extraYear||0,pys.length?Math.max(...pys)+1:0),yrs=[];for(let y=y0;y<=y1;y++)yrs.push(y);
   let sync='<span class="sync">Gemmes i denne browser</span>';
   if(mode==='cloud'){
     if(scr)sync=C.user?`<span class="sync">${esc(C.user.email||'')}</span>`:'';
@@ -336,7 +337,7 @@ function renderTop(){
   }
   $('#top').innerHTML=`<div class="brand">${LOGO}
     <div style="min-width:0"><div class="brand-name">Køkkenhaven</div><div class="garden-name">${esc(s.name)}</div></div></div>
-    <div class="top-right">${sync}${setup?`<label class="season">Sæson <select id="season">${yrs.map(y=>`<option ${y===ui.year?'selected':''}>${y}</option>`).join('')}</select></label>`:''}</div>`;
+    <div class="top-right">${sync}${setup?`<label class="season">Sæson <select id="season">${yrs.map(y=>`<option ${y===ui.year?'selected':''}>${y}</option>`).join('')}<option value="__more">+ Tilføj år</option></select></label>`:''}</div>`;
   if(!setup){$('#tabs').innerHTML='';return}
   const n=weekTasks().length;const cur=ui.view==='bed'?'have':ui.view==='plante'?'planter':ui.view;
   const T=[['have','Haveplan'],['opgaver','Opgaver'],['oversigt','Årsoversigt'],['planter','Planter'],['indstillinger','Indstillinger']];
@@ -677,9 +678,58 @@ function viewCrop(){
 function settingsFields(d){
   const all=[...new Set([...PRESET_PLACES,...(d.places||[])])];
   return `<label class="fld"><span>Havens navn</span><input id="s-name" value="${esc(d.name)}"></label>
-  <label class="fld"><span>Sidste frostnat (cirka)</span><input type="date" id="s-frost" value="${ui.year}-${d.lastFrost}"><small>I det meste af Danmark omkring midt i maj. Alle datoer regnes ud herfra.</small></label>
+  <label class="fld"><span>Sidste frostnat (cirka)</span><input type="date" id="s-frost" value="${ui.year}-${d.lastFrost}"><small>I det meste af Danmark omkring midt i maj. Alle datoer regnes ud herfra. Du kan altid rette datoen selv.</small></label>
+  ${frostBox(d)}
   <div class="fld"><span>Hvor forspirer du?</span><div class="places">${all.map(p=>`<label><input type="checkbox" data-place="${esc(p)}" ${(d.places||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>
   <div class="row" style="margin-top:4px"><input id="s-newplace" placeholder="Andet sted, fx Kælder med lys" style="flex:1"><button class="btn small" data-act="add-place">Tilføj</button></div></div>`;
+}
+
+/* ----- Sidste frost ud fra de seneste års vejrdata (Open-Meteo) ----- */
+function frostBox(d){
+  const loc=d.location,g=ui.geo||{},f=ui.frost||{};
+  const md=x=>fmt('2001-'+x);
+  let res='';
+  if(f.busy)res='<p class="hint">Henter vejrdata…</p>';
+  else if(f.msg)res=`<p class="hint">${esc(f.msg)}</p>`;
+  else if(f.rows)res=`<div class="frost-res"><p class="hint">Sidste nat med frost (≤ 0 °C) om foråret i ${esc(f.loc)}:</p>
+    <div class="frost-years">${f.rows.map(r=>`<span><b>${r.y}</b> ${md(r.md)}</span>`).join('')}</div>
+    <div class="row"><button class="btn small primary" data-act="frost-use" data-v="${f.avg}">Brug gennemsnit: ${md(f.avg)}</button><button class="btn small" data-act="frost-use" data-v="${f.late}">Brug den seneste: ${md(f.late)}</button></div>
+    <p class="hint">Gennemsnittet er et godt bud. Den seneste dato er sikrere til frostfølsomme afgrøder. Tallene er lufttemperatur i to meters højde i et net på ca. 10-25 km, så lokalt kan det afvige lidt.</p></div>`;
+  return `<div class="fld"><span>Find sidste frost ud fra vejrdata</span>
+   ${loc?`<p class="hint">Placering: <b>${esc(loc.name)}</b></p>`:'<p class="hint">Vælg først, hvor haven ligger.</p>'}
+   <div class="row"><input id="s-loc" value="${esc(ui.geoQ||'')}" placeholder="Søg by eller sted, fx Aarhus" style="flex:1"><button class="btn small" data-act="geo-search" ${g.busy?'disabled':''}>${g.busy?'Søger…':'Søg'}</button></div>
+   ${g.msg?`<p class="hint">${esc(g.msg)}</p>`:''}${(g.list||[]).map((x,i)=>`<button class="btn small geo-hit" data-act="geo-pick" data-i="${i}">${esc(x.name)}</button>`).join('')}
+   ${loc?`<div class="row"><select id="frost-years" aria-label="Antal år"><option value="3" ${ui.frostN===3?'selected':''}>Seneste 3 år</option><option value="5" ${ui.frostN!==3?'selected':''}>Seneste 5 år</option></select><button class="btn small" data-act="frost-calc" ${f.busy?'disabled':''}>Find sidste frost</button></div>`:''}
+   ${res}</div>`;
+}
+async function fetchJSON(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw new Error('http '+r.status);return await r.json()}finally{clearTimeout(t)}}
+async function geoSearch(){
+  readDraft();const q=(($('#s-loc')||{}).value||'').trim();ui.geoQ=q;
+  if(q.length<2){ui.geo={msg:'Skriv et stednavn.'};render();return}
+  ui.geo={busy:true};render();
+  try{
+    const r=await fetchJSON('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(q)+'&count=5&language=da&format=json');
+    const list=(r.results||[]).map(x=>({name:[x.name,x.admin1,x.country].filter(Boolean).join(', '),lat:Math.round(x.latitude*1000)/1000,lon:Math.round(x.longitude*1000)/1000}));
+    ui.geo=list.length?{list}:{msg:'Fandt ingen steder med det navn.'};
+  }catch(e){ui.geo={msg:'Kunne ikke søge. Tjek din internetforbindelse og prøv igen.'}}
+  render();
+}
+async function frostCalc(){
+  readDraft();const loc=ui.draft.location;if(!loc)return;
+  const n=+(($('#frost-years')||{}).value)===3?3:5;ui.frostN=n;ui.frost={busy:true};render();
+  const y1=new Date().getFullYear()-1,y0=y1-n+1;
+  try{
+    const r=await fetchJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${loc.lat}&longitude=${loc.lon}&start_date=${y0}-01-01&end_date=${y1}-06-30&daily=temperature_2m_min&timezone=auto`);
+    const t=(r.daily&&r.daily.time)||[],v=(r.daily&&r.daily.temperature_2m_min)||[],last={};
+    t.forEach((day,i)=>{if(day.slice(5,7)<='06'&&v[i]!=null&&v[i]<=0)last[day.slice(0,4)]=day.slice(5)});
+    const rows=Object.entries(last).map(([y,md])=>({y,md})).sort((a,b)=>a.y-b.y);
+    if(!rows.length){ui.frost={msg:'Der var ingen frostnætter i de år, så der kan ikke regnes et bud ud.'};render();return}
+    const idx=x=>diffDays('2001-01-01','2001-'+x);
+    const avg=addDays('2001-01-01',rows.reduce((a,r)=>a+idx(r.md),0)/rows.length).slice(5);
+    const late=rows.reduce((m,r)=>r.md>m?r.md:m,'00-00');
+    ui.frost={rows,avg,late,loc:loc.name.split(',')[0]};
+  }catch(e){ui.frost={msg:'Kunne ikke hente vejrdata lige nu. Prøv igen om lidt.'}}
+  render();
 }
 function viewSettings(){
   if(!ui.draft)ui.draft=JSON.parse(JSON.stringify(ST()));
@@ -847,6 +897,10 @@ document.addEventListener('click',async e=>{
     case 'c-remove':{const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',t.dataset.id);if(r.error)toast(errText(r.error));await refreshSharing();render();break}
     case 'c-leave':if(ui.confirm==='leave'){ui.confirm=null;const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',C.user.id);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');await afterLogin();ui.view='have';location.hash='#have'}else{ui.confirm='leave';render()}break;
     case 'c-delgarden':if(ui.confirm==='delgarden'){ui.confirm=null;const r=await sb.from('gardens').delete().eq('id',C.gid);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');lsDel('kh-cache-'+C.gid);await afterLogin();ui.view='have';location.hash='#have';toast('Haven er slettet')}else{ui.confirm='delgarden';render()}break;
+    case 'geo-search':await geoSearch();break;
+    case 'geo-pick':{readDraft();const x=(ui.geo&&ui.geo.list||[])[+t.dataset.i];if(x){ui.draft.location=x;ui.geo=null;ui.frost=null}render();break}
+    case 'frost-calc':await frostCalc();break;
+    case 'frost-use':{readDraft();ui.draft.lastFrost=t.dataset.v;render();toast('Sidste frost er sat til '+fmt('2001-'+t.dataset.v)+'. Husk at gemme.');break}
     case 'add-bed':{const n=bedsSorted().length+1;const id=await addBed('Bed '+n,120,300,'jord');openBed(id,{settings:true});toast('Nyt bed – giv det navn og mål');break}
     case 'open-bed':openBed(t.dataset.id);break;
     case 'start-add':startForm([],null,true);renderPlan();renderPanel();focusPanel();break;
@@ -879,7 +933,7 @@ document.addEventListener('click',async e=>{
       await put('beds',id,{...b,name:$('#b-name').value.trim()||b.name,w:Math.max(20,Math.round(num($('#b-w').value))),h:Math.max(20,Math.round(num($('#b-h').value))),kind,gh:kind==='drivhus',cell:num($('#b-cell').value)||30});toast('Bed gemt');break}
     case 'del-bed':{const id=ui.bedPage;ui.bedSetOpen=true;if(ui.confirm==='bed:'+id){ui.confirm=null;for(const p of plantingsArr().filter(p=>p.bedId===id))await del('plantings',p.id,true);await del('beds',id,true);location.hash='#have';toast('Bed slettet')}else{ui.confirm='bed:'+id;renderPanel()}break}
     case 'add-place':{const i=$('#s-newplace'),v=i.value.trim();if(!v)return;readDraft();ui.draft.places=[...new Set([...(ui.draft.places||[]),v])];render();break}
-    case 'save-settings':{const d=readDraft();await put('settings',null,{...d,setupDone:true});ui.draft=null;toast('Indstillinger gemt');break}
+    case 'save-settings':{const d=readDraft();await put('settings',null,{...d,setupDone:true});ui.draft=null;ui.geo=ui.frost=null;toast('Indstillinger gemt');break}
     case 'setup-next':{const d=readDraft();if(!d.places||!d.places.length)d.places=['Vindueskarm'];ui.setupStep=2;await put('settings',null,{...d,setupDone:false});break}
     case 'setup-back':ui.setupStep=1;ui.draft=JSON.parse(JSON.stringify(ST()));render();break;
     case 'setup-add-bed':{const n=$('#nb-name').value.trim()||('Bed '+(bedsSorted().length+1));await addBed(n,Math.max(20,Math.round(num($('#nb-w').value)||120)),Math.max(20,Math.round(num($('#nb-h').value)||300)),$('#nb-kind').value);render();break}
@@ -901,7 +955,7 @@ document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.id==='garden-switch'){await switchGarden(t.value);return}
   if(t.dataset.member){const r=await sb.from('garden_members').update({role:t.value}).eq('garden_id',C.gid).eq('user_id',t.dataset.member);if(r.error)toast(errText(r.error));await refreshSharing();render();return}
-  if(t.id==='season'){ui.year=+t.value;ui.viewDay=defaultViewDay(ui.year);ui.form=null;ui.sel=null;render();return}
+  if(t.id==='season'){if(t.value==='__more'){ui.extraYear=Math.max(ui.year,ui.extraYear||0,new Date().getFullYear()+2)+1;ui.year=ui.extraYear}else ui.year=+t.value;ui.viewDay=defaultViewDay(ui.year);ui.form=null;ui.sel=null;render();return}
   if(t.id==='restore-file'){const f=t.files&&t.files[0];if(!f)return;try{ui.importData=parseBackup(await f.text())}catch(err){ui.importData=null;toast(err.message||'Kunne ikke læse filen')}t.value='';render();return}
   if(t.dataset.task){const[pid,k]=t.dataset.task.split('|');const p=S.plantings[pid];if(!p)return;await put('plantings',pid,{...p,done:{...(p.done||{}),[k]:t.checked}});return}
   if(t.id==='showdone'){ui.showDone=t.checked;render();return}
@@ -985,7 +1039,7 @@ document.addEventListener('pointerup',async()=>{
   renderPlan();renderPanel();
 });
 document.addEventListener('pointercancel',()=>{drag=null});
-document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target&&e.target.id;if(id==='auth-mail'||id==='auth-pass')doAuth(!!C.signup);else if(id==='ng-name'){C.newName=e.target.value;createGarden(C.newName,false)}});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target&&e.target.id;if(id==='s-loc')geoSearch();else if(id==='auth-mail'||id==='auth-pass')doAuth(!!C.signup);else if(id==='ng-name'){C.newName=e.target.value;createGarden(C.newName,false)}});
 
 async function init(){
   purgeTodoist();
@@ -1022,7 +1076,7 @@ function route(){
   if(h.startsWith('bed-')){const id=h.slice(4);if(ui.bedPage!==id){ui.form=null;ui.sel=null;ui.editId=null;ui.pid=null;ui.bedSetOpen=false}ui.bedPage=id;ui.view='bed';ui.move=false}
   else if(h.startsWith('plante-')){const id=h.slice(7);if(ui.cropPage!==id)ui.cropDraft=null;ui.cropPage=id;ui.view='plante'}
   else ui.view=['have','opgaver','oversigt','planter','indstillinger'].includes(h)?h:'have';
-  if(ui.view!=='indstillinger'&&S.settings&&S.settings.setupDone)ui.draft=null;
+  if(ui.view!=='indstillinger'&&S.settings&&S.settings.setupDone){ui.draft=null;ui.geo=ui.frost=null}
   render();window.scrollTo(0,0);
   if(ui.view==='indstillinger'&&mode==='cloud'&&C.gid)refreshSharing().then(render).catch(()=>{});
 }

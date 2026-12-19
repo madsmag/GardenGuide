@@ -225,3 +225,8 @@ details.bedset[open] summary{margin-bottom:12px}
 .mrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .mrow:last-child{border-bottom:0}
 .mrow .row{gap:6px}
+
+.geo-hit{justify-content:flex-start;text-align:left;margin-top:4px}
+.frost-res{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.frost-years{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13.5px}
+.frost-years b{font-family:var(--f-mono);font-weight:500;color:var(--muted);margin-right:3px}

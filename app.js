@@ -1,5 +1,7 @@
 (function(){
 "use strict";
+/* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
+const VERSION='1.0.0',VERSION_DATE='2026-12-19';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -691,7 +693,8 @@ function viewSettings(){
    <div class="row"><button class="btn" data-act="backup">Hent sikkerhedskopi</button>${mode==='local'?'<label class="btn" for="restore-file" style="cursor:pointer">Gendan fra fil</label><input type="file" id="restore-file" accept="application/json,.json" hidden>':''}</div>
    ${ui.importData?`<div class="warn-box">Filen indeholder ${Object.keys(ui.importData.beds).length} bede og ${Object.keys(ui.importData.plantings).length} plantninger. Det erstatter haven, som den er nu.<div class="row" style="margin-top:8px"><button class="btn danger armed" data-act="restore-ok">Erstat haven</button><button class="btn" data-act="restore-cancel">Annullér</button></div></div>`:''}
    ${mode==='local'||C.role==='owner'?`<div class="row"><button class="btn" data-act="load-example">Tilføj eksempelhave</button>
-   <button class="btn danger${w?' armed':''}" data-act="wipe">${w?'Bekræft: tøm haven':'Tøm hele haven'}</button></div>`:''}</div></div>`;
+   <button class="btn danger${w?' armed':''}" data-act="wipe">${w?'Bekræft: tøm haven':'Tøm hele haven'}</button></div>`:''}</div>
+  <div class="card" style="display:flex;flex-direction:column;gap:4px"><h3>Om appen</h3><p class="hint">Køkkenhaven version <b class="mono" id="app-version">${VERSION}</b> · ${esc(fmtY(VERSION_DATE))}</p></div></div>`;
 }
 
 /* ----- Skyen: skærme og deling ----- */

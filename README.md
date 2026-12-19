@@ -45,3 +45,6 @@ Haven gemmes i browserens `localStorage` på den enhed, du bruger. Under **Indst
 
 ## Flere brugere og deling
 Se [SETUP.md](SETUP.md) for at slå login, flere haver og invitationer til (Supabase, gratis).
+
+## Version
+Versionsnummeret står øverst i `app.js` (`VERSION`) og vises i appen under Indstillinger → Om appen. Ændringer noteres i [CHANGELOG.md](CHANGELOG.md).

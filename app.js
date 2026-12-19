@@ -121,7 +121,7 @@ const CFG=window.KH_CONFIG||{};
 const cloudConfigured=!!(CFG.supabaseUrl&&CFG.supabaseKey);
 const SB_SRC='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
 let mode='local',sb=null,chan=null,pending=false;
-const C={user:null,gardens:[],gid:null,role:null,offline:false,screen:'',mail:'',codeSent:false,busy:false,msg:'',members:[],invites:[],joinInfo:null,newName:'',loggingIn:false,pendingSelect:null};
+const C={user:null,gardens:[],gid:null,role:null,offline:false,screen:'',mail:'',signup:false,busy:false,msg:'',members:[],invites:[],joinInfo:null,newName:'',loggingIn:false,pendingSelect:null};
 const COLL={bed:'beds',planting:'plantings',crop:'crops'},KINDOF={beds:'bed',plantings:'planting',crops:'crop'};
 const canEdit=()=>mode==='local'||(C.role!=='viewer'&&!C.offline&&!!C.gid);
 const roleName=r=>({owner:'Ejer',editor:'Kan ændre',viewer:'Kun se'}[r]||r);
@@ -167,7 +167,7 @@ function changed(){saveCache();onData()}
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Kunne ikke hente login-biblioteket'));document.head.appendChild(s)})}
 function resetCloud(){
   if(chan&&sb){try{sb.removeChannel(chan)}catch(e){}}chan=null;
-  Object.assign(C,{user:null,gardens:[],gid:null,role:null,offline:false,screen:'login',codeSent:false,msg:'',members:[],invites:[]});
+  Object.assign(C,{user:null,gardens:[],gid:null,role:null,offline:false,screen:'login',signup:false,msg:'',members:[],invites:[]});
   Object.assign(S,emptyS());
 }
 async function refreshGardens(){
@@ -253,24 +253,23 @@ async function onSignedIn(user){
   C.loggingIn=true;C.user=user;
   try{await afterLogin()}finally{C.loggingIn=false}
 }
-async function sendCode(){
-  const el=$('#auth-mail'),v=(el?el.value:C.mail).trim();
+async function doAuth(signup){
+  const m=$('#auth-mail'),p=$('#auth-pass'),v=(m?m.value:C.mail).trim(),pw=p?p.value:'';
+  C.mail=v;
   if(!/^\S+@\S+\.\S+$/.test(v)){C.msg='Skriv en gyldig e-mailadresse.';render();return}
-  C.mail=v;C.busy=true;C.msg='';render();
-  const r=await sb.auth.signInWithOtp({email:v,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}});
-  C.busy=false;
-  if(r.error)C.msg=/rate|limit/i.test(r.error.message||'')?'Der er sendt for mange koder. Vent lidt og prøv igen.':'Kunne ikke sende koden: '+errText(r.error);
-  else{C.codeSent=true;C.msg=''}
-  render();
-}
-async function verifyCode(){
-  const el=$('#auth-code'),t=(el?el.value:'').replace(/\s/g,'');
-  if(t.length<6){C.msg='Skriv hele koden fra mailen.';render();return}
+  if(pw.length<6){C.msg='Koden skal være mindst 6 tegn.';render();return}
   C.busy=true;C.msg='';render();
-  const r=await sb.auth.verifyOtp({email:C.mail,token:t,type:'email'});
+  let r;
+  try{r=signup?await sb.auth.signUp({email:v,password:pw}):await sb.auth.signInWithPassword({email:v,password:pw})}catch(e){r={error:e}}
   C.busy=false;
-  if(r.error||!r.data||!r.data.session){C.msg='Koden passer ikke eller er udløbet. Prøv igen, eller bed om en ny.';render();return}
-  await onSignedIn(r.data.session.user);
+  if(r.error){
+    const t=r.error.message||'';
+    C.msg=/invalid login/i.test(t)?'Forkert e-mail eller kode.':/already|registered/i.test(t)?'Der findes allerede en bruger med den e-mail. Log ind i stedet.':/at least|weak/i.test(t)?'Koden er for svag. Brug mindst 6 tegn.':/rate|limit/i.test(t)?'For mange forsøg. Vent lidt og prøv igen.':'Det lykkedes ikke: '+t;
+    render();return;
+  }
+  const sess=r.data&&r.data.session;
+  if(!sess){C.msg='Brugeren er oprettet, men kræver mailbekræftelse. Slå «Confirm email» fra i Supabase (se SETUP.md).';render();return}
+  await onSignedIn(sess.user);
 }
 function readLocalData(){try{const j=JSON.parse(lsGet(KEY)||'null');return j&&j.beds&&Object.keys(j.beds).length?j:null}catch(e){return null}}
 async function createGarden(name,fromLocal){
@@ -806,13 +805,12 @@ function viewCloud(){
   if(sc==='error')return wrap(`<h3>Noget gik galt</h3><p class="hint">${esc(C.msg||'Kunne ikke hente haven.')}</p><div class="row"><button class="btn primary" data-act="c-retry">Prøv igen</button>${C.user?'<button class="btn" data-act="c-logout">Log ud</button>':''}</div>`);
   if(sc==='login'){
     const j=C.joinInfo?`<div class="warn-box">Du er inviteret til haven «${esc(C.joinInfo.garden_name)}» (${esc(roleName(C.joinInfo.role).toLowerCase())}). Log ind for at komme med.</div>`:'';
-    return wrap(`<h2>Log ind</h2>${j}
-      ${C.codeSent?`<p class="hint">Vi har sendt en kode til <b>${esc(C.mail)}</b>. Skriv den her. Tjek også spam.</p>
-       <label class="fld"><span>Kode</span><input id="auth-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Koden fra mailen" autofocus></label>
-       ${msg}<div class="row"><button class="btn primary" data-act="c-verify" ${C.busy?'disabled':''}>${C.busy?'Tjekker…':'Log ind'}</button><button class="btn" data-act="c-resend">Brug en anden mail / send igen</button></div>`
-      :`<p class="hint">Skriv din e-mail, så sender vi en engangskode. Ingen adgangskode at huske.</p>
-       <label class="fld"><span>E-mail</span><input id="auth-mail" type="email" autocomplete="email" value="${esc(C.mail)}" placeholder="dig@eksempel.dk"></label>
-       ${msg}<div class="row"><button class="btn primary" data-act="c-send" ${C.busy?'disabled':''}>${C.busy?'Sender…':'Send kode'}</button></div>`}
+    const su=C.signup;
+    return wrap(`<h2>${su?'Opret bruger':'Log ind'}</h2>${j}
+      <p class="hint">${su?'Vælg en e-mail og en kode, du kan huske. Der sendes ingen mail.':'Skriv din e-mail og kode.'}</p>
+      <label class="fld"><span>E-mail</span><input id="auth-mail" type="email" autocomplete="email" value="${esc(C.mail)}" placeholder="dig@eksempel.dk"></label>
+      <label class="fld"><span>Kode</span><input id="auth-pass" type="password" autocomplete="${su?'new-password':'current-password'}" placeholder="Mindst 6 tegn"></label>
+      ${msg}<div class="row"><button class="btn primary" data-act="c-auth" ${C.busy?'disabled':''}>${C.busy?'Vent…':(su?'Opret bruger':'Log ind')}</button><button class="btn" data-act="c-toggle">${su?'Jeg har allerede en bruger':'Opret ny bruger'}</button></div>
       <p class="hint"><button class="btn small" data-act="c-local">Brug kun på denne enhed uden login</button></p>`);
   }
   if(sc==='nogarden'||sc==='newgarden'){
@@ -931,9 +929,8 @@ document.addEventListener('click',async e=>{
   if(!['del-planting','del-bed','wipe','crop-del'].includes(act))ui.confirm=null;
   if(WRITE_ACTS.has(act)&&!canEdit()){toast(roMsg());return}
   switch(act){
-    case 'c-send':await sendCode();break;
-    case 'c-verify':await verifyCode();break;
-    case 'c-resend':C.codeSent=false;C.msg='';render();break;
+    case 'c-auth':await doAuth(!!C.signup);break;
+    case 'c-toggle':{const m=$('#auth-mail');if(m)C.mail=m.value;C.signup=!C.signup;C.msg='';render();break}
     case 'c-local':lsSet('kh-mode','local');location.reload();break;
     case 'c-cloudlogin':lsDel('kh-mode');location.reload();break;
     case 'c-retry':location.reload();break;
@@ -1100,7 +1097,7 @@ document.addEventListener('pointerup',async()=>{
   renderPlan();renderPanel();
 });
 document.addEventListener('pointercancel',()=>{drag=null});
-document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target&&e.target.id;if(id==='auth-mail')sendCode();else if(id==='auth-code')verifyCode();else if(id==='ng-name'){C.newName=e.target.value;createGarden(C.newName,false)}});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target&&e.target.id;if(id==='auth-mail'||id==='auth-pass')doAuth(!!C.signup);else if(id==='ng-name'){C.newName=e.target.value;createGarden(C.newName,false)}});
 
 async function init(){
   loadTD();

@@ -9,16 +9,11 @@ Det koster ikke noget på Supabase' gratis plan.
 2. Åbn **SQL Editor** → **New query**, indsæt hele indholdet af `supabase/schema.sql` og tryk **Run**.
    (Det opretter tabeller, adgangsregler og invitationsfunktioner.)
 
-## 2. Login med kode
-1. **Authentication → Providers → Email**: slå *Email* til. Slå gerne *Confirm email* til.
-2. **Authentication → Emails → SMTP Settings**: Supabase' indbyggede mailafsender sender kun til teammedlemmer i dit eget projekt og max 2 mails i timen. For at andre kan logge ind skal du tilknytte en gratis mailtjeneste (fx [Brevo](https://www.brevo.com) eller [Resend](https://resend.com)) og indtaste dens SMTP-oplysninger her.
-3. **Authentication → Emails → Templates**: i skabelonerne *Magic Link* og *Confirm signup* skal teksten indeholde koden, fx:
-   ```
-   <h2>Din kode til Køkkenhaven</h2>
-   <p>Skriv denne kode i appen: <b>{{ .Token }}</b></p>
-   ```
-   (Skabeloner kan kun redigeres, når egen SMTP er sat op.)
-4. **Authentication → URL Configuration**: sæt *Site URL* til adressen på din GitHub Pages-side, fx `https://madsmag.github.io/GardenGuide/`, og tilføj samme adresse under *Redirect URLs*.
+## 2. Login med e-mail og kode (ingen mails)
+1. **Authentication → Providers → Email**: slå *Email* til og **slå *Confirm email* fra**. Så oprettes brugere med det samme, og Supabase sender ingen mails. Der skal ikke sættes SMTP op.
+2. **Authentication → URL Configuration**: sæt *Site URL* til adressen på din GitHub Pages-side, fx `https://madsmag.github.io/GardenGuide/`.
+
+Man opretter sig i appen med en e-mail og en selvvalgt kode (mindst 6 tegn). Husk, at en glemt kode ikke kan nulstilles via mail. Du kan i stedet slette brugeren i Supabase under *Authentication → Users*, så personen kan oprette sig igen og blive inviteret på ny. E-mailen bliver ikke tjekket, men adgang til en have kræver stadig et invitationslink.
 
 ## 3. Sæt nøglerne i appen
 **Project Settings → API**: kopiér *Project URL* og den offentlige nøgle (*anon* / *publishable key*). Indsæt i `config.js`:
@@ -35,4 +30,4 @@ Commit og push. Nøglen er offentlig ment; det er adgangsreglerne (RLS) i databa
 
 ## Begrænsninger
 - Ændringer fra andre dukker op live. Er du offline, kan du se den sidst hentede have, men ikke ændre.
-- Virker det ikke at modtage koden: tjek spam og at SMTP er sat op (se punkt 2).
+- Får du «kræver mailbekræftelse», er *Confirm email* ikke slået fra (punkt 2).

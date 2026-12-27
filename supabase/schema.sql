@@ -19,10 +19,10 @@ create table if not exists public.garden_members (
   primary key (garden_id, user_id)
 );
 
--- Bede, plantninger og egne afgrøder gemmes som rækker med JSON.
+-- Bede, plantninger, egne afgrøder og egne opgaver gemmes som rækker med JSON.
 create table if not exists public.garden_items (
   garden_id uuid not null references public.gardens(id) on delete cascade,
-  kind text not null check (kind in ('bed','planting','crop')),
+  kind text not null check (kind in ('bed','planting','crop','task')),
   id text not null,
   data jsonb not null,
   updated_at timestamptz not null default now(),
@@ -147,3 +147,7 @@ do $$ begin
   begin alter publication supabase_realtime add table public.gardens; exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.garden_members; exception when duplicate_object then null; end;
 end $$;
+
+-- Hvis databasen blev oprettet før egne opgaver fandtes, tillad den nye type:
+alter table public.garden_items drop constraint if exists garden_items_kind_check;
+alter table public.garden_items add constraint garden_items_kind_check check (kind in ('bed','planting','crop','task'));

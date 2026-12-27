@@ -230,3 +230,15 @@ details.bedset[open] summary{margin-bottom:12px}
 .frost-res{display:flex;flex-direction:column;gap:8px;margin-top:6px}
 .frost-years{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13.5px}
 .frost-years b{font-family:var(--f-mono);font-weight:500;color:var(--muted);margin-right:3px}
+
+.k-own{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--ink)}
+.linkbtn{background:none;border:0;padding:0;margin-top:2px;color:var(--accent);font-size:12.5px;cursor:pointer;text-decoration:underline}
+.task input:disabled{opacity:.45}
+.taskform{scroll-margin-top:120px}
+.tf-steps{display:flex;flex-direction:column;gap:8px;margin:6px 0}
+.tf-step{display:grid;grid-template-columns:22px 1fr auto auto;gap:8px;align-items:center}
+.tf-after{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);white-space:nowrap}
+.tf-after input{width:64px}
+.tf-n{color:var(--muted);font-size:13px;text-align:right}
+@media(max-width:520px){.tf-step{grid-template-columns:22px 1fr auto}.tf-step>.btn{grid-column:3;grid-row:1}.tf-after{grid-column:2/4;grid-row:2}}
+#tf-unit{width:auto}#tf-n{width:72px}

@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.1.0',VERSION_DATE='2026-12-19';
+const VERSION='1.2.0',VERSION_DATE='2026-12-19';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -63,7 +63,7 @@ const KIND={jord:'Bed på jorden',hojbed:'Højbed',drivhus:'I drivhus'};
 const LOGO=`<svg class="logo" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M16 25.5V14.5" stroke="var(--accent-ink)" stroke-width="2.2" stroke-linecap="round"/><path d="M16 17.5C16 13.4 13 10.5 8 10.5c0 4.1 3 7 8 7z" fill="var(--accent-ink)"/><path d="M16 14.8c0-4.8 3.4-8.3 8.6-8.3 0 4.8-3.4 8.3-8.6 8.3z" fill="var(--accent-ink)"/><path d="M8.5 25.5h15" stroke="var(--accent-ink)" stroke-width="2.2" stroke-linecap="round"/></svg>`;
 
 /* ---------- State ---------- */
-const S={settings:null,beds:{},plantings:{},crops:{}};
+const S={settings:null,beds:{},plantings:{},crops:{},tasks:{}};
 const nowM=new Date().getMonth();
 const ui={view:'have',bedPage:null,cropPage:null,cropDraft:null,year:new Date().getFullYear()+(nowM>=8?1:0),viewDay:null,sel:null,pid:null,form:null,editId:null,move:false,showDone:false,confirm:null,draft:null,setupStep:0,lastCrop:'',bedSetOpen:false,q:'',pickingCrop:false,cropQ:'',selMode:false,importData:null};
 
@@ -107,25 +107,101 @@ function tasksFor(p){
   t.push({k:'clear',d:p.harvestEnd,kind:'clear',lab:'Ryd',txt:`Ryd efter ${name}`,sub:`Felterne i ${bn} bliver ledige`});
   return t.map(x=>({...x,pid:p.id,done:!!(p.done&&p.done[x.k])}));
 }
-const allTasks=()=>plantingsArr().flatMap(tasksFor).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
-function weekTasks(){const m=monday(TODAY),e=addDays(m,6);return allTasks().filter(t=>!t.done&&t.d<=e&&(t.d>=m||t.kind!=='clear'))}
+
+/* ----- Egne opgaver: enkelte, grupper med afhængigheder og gentagelser ----- */
+const UNITS={day:['dag','dage'],week:['uge','uger'],month:['måned','måneder'],year:['år','år']};
+function repText(r){if(!r)return'';const u=r.n===1?'':r.n+'. ';return (r.unit==='year'?'Hvert ':'Hver ')+u+UNITS[r.unit][0]}
+function addMonthsClamped(s,k){const d=D(s),day=d.getDate(),t=new Date(d.getFullYear(),d.getMonth()+k,1,12),last=new Date(t.getFullYear(),t.getMonth()+1,0,12).getDate();t.setDate(Math.min(day,last));return iso(t)}
+function occDate(k,i){const r=k.repeat;if(!r||!i)return k.date;
+  return r.unit==='day'?addDays(k.date,i*r.n):r.unit==='week'?addDays(k.date,i*r.n*7):r.unit==='month'?addMonthsClamped(k.date,i*r.n):addMonthsClamped(k.date,i*r.n*12)}
+function taskSteps(k){return k.type==='group'?(k.steps||[]):[{title:k.title,after:0}]}
+function customTasks(){
+  const m=monday(TODAY),hor=addDays(TODAY,400),out=[];
+  for(const [id,k] of Object.entries(S.tasks)){
+    const steps=taskSteps(k);if(!steps.length||!k.date)continue;
+    let c=0;const offs=steps.map(s=>c+=(s.after||0));
+    const r=k.repeat,occ=[];
+    if(!r)occ.push(0);
+    else{
+      const per=r.unit==='day'?r.n:r.unit==='week'?r.n*7:r.unit==='month'?r.n*30.4:r.n*365.25;
+      const i0=Math.max(0,Math.floor(diffDays(k.date,m)/per)-2);let lastPast=null;
+      for(let i=i0;i<i0+3000;i++){
+        const d=occDate(k,i);
+        if(d>hor||(k.until&&d>k.until))break;
+        if(d<m){lastPast=i;continue}
+        occ.push(i);
+      }
+      if(lastPast!==null)occ.unshift(lastPast);
+    }
+    for(const i of occ){
+      const od=occDate(k,i);
+      steps.forEach((st,s)=>{
+        const key=k.type==='group'?`${i}:${s}`:`${i}`,dn=!!(k.done&&k.done[key]);
+        const prevDone=s===0||!!(k.done&&k.done[`${i}:${s-1}`]);
+        const locked=!prevDone&&!dn,parts=[];
+        if(k.type==='group')parts.push(k.title);
+        if(k.note&&s===0)parts.push(k.note);
+        if(r)parts.push(repText(r).toLowerCase());
+        if(locked)parts.push('venter på «'+(steps[s-1].title||'forrige trin')+'»');
+        out.push({k:key,pid:id,d:addDays(od,offs[s]),kind:'own',lab:k.type==='group'?`Trin ${s+1}/${steps.length}`:'Egen',txt:st.title||k.title,sub:parts.join(' · '),done:dn,locked,ck:id+'~'+key,edit:id});
+      });
+    }
+  }
+  return out;
+}
+function newTaskForm(){return{id:null,type:'single',title:'',note:'',date:TODAY,rep:false,n:1,unit:'month',until:'',steps:[]}}
+function taskToForm(id){const k=S.tasks[id];return{id,type:k.type||'single',title:k.title||'',note:k.note||'',date:k.date,rep:!!k.repeat,n:k.repeat?k.repeat.n:1,unit:k.repeat?k.repeat.unit:'month',until:k.until||'',steps:(k.steps||[]).map(x=>({...x}))}}
+function readTF(){
+  const f=ui.tf;if(!f||!$('#tf-title'))return f;
+  f.title=$('#tf-title').value;f.note=$('#tf-note').value;f.date=$('#tf-date').value||f.date;
+  const r=$('#tf-rep');f.rep=!!(r&&r.checked);
+  if(f.rep&&$('#tf-n')){f.n=Math.max(1,Math.round(num($('#tf-n').value))||1);f.unit=$('#tf-unit').value;f.until=$('#tf-until').value||''}
+  if(f.type==='group')f.steps=[...document.querySelectorAll('.tf-step')].map(x=>({title:x.querySelector('.tf-st').value,after:Math.max(0,Math.round(num(x.querySelector('.tf-sa').value)))}));
+  return f;
+}
+function taskForm(){
+  const f=ui.tf,g=f.type==='group',del=ui.confirm==='task:'+f.id;
+  return `<div class="card taskform" id="taskform" style="display:flex;flex-direction:column;gap:14px;max-width:640px;margin-bottom:18px">
+   <h3>${f.id?'Ret opgave':'Ny opgave'}</h3>
+   <div class="row" role="radiogroup" aria-label="Type"><label><input type="radio" name="tf-type" value="single" ${g?'':'checked'}> Enkelt opgave</label><label><input type="radio" name="tf-type" value="group" ${g?'checked':''}> Gruppe af opgaver</label></div>
+   <label class="fld"><span>${g?'Navn på gruppen':'Opgave'}</span><input id="tf-title" value="${esc(f.title)}" placeholder="${g?'Fx Forbered drivhuset':'Fx Gødning på jordbærrene'}"></label>
+   <label class="fld"><span>${g?'Startdato':'Dato'}</span><input type="date" id="tf-date" value="${esc(f.date)}"></label>
+   ${g?`<div class="fld"><span>Opgaver i rækkefølge</span><small>Hver opgave kan først afkrydses, når den foregående er udført. «Dage efter forrige» lægger sig oven i den foregående opgaves dato (den første regnes fra startdatoen).</small>
+     <div class="tf-steps">${f.steps.map((st,i)=>`<div class="tf-step"><span class="mono tf-n">${i+1}</span><input class="tf-st" value="${esc(st.title)}" placeholder="Opgave ${i+1}" aria-label="Opgave ${i+1}"><label class="tf-after">+<input class="tf-sa" type="number" min="0" step="1" value="${st.after}" aria-label="Dage efter forrige"> dage</label><button class="btn small" data-act="tf-delstep" data-i="${i}" aria-label="Fjern opgave ${i+1}">×</button></div>`).join('')}</div>
+     <div><button class="btn small" data-act="tf-addstep">+ Tilføj opgave til gruppen</button></div></div>`:''}
+   <label class="fld"><span>Note (valgfri)</span><input id="tf-note" value="${esc(f.note)}"></label>
+   <div class="fld"><label class="row"><input type="checkbox" id="tf-rep" ${f.rep?'checked':''}> Gentag${g?' hele gruppen':''}</label>
+    ${f.rep?`<div class="row" style="margin-top:6px">Hver <input type="number" id="tf-n" min="1" step="1" value="${f.n}" style="width:72px" aria-label="Interval"> <select id="tf-unit" aria-label="Enhed">${Object.entries(UNITS).map(([u,l])=>`<option value="${u}" ${f.unit===u?'selected':''}>${l[1]}</option>`).join('')}</select></div>
+     <label class="fld" style="margin-top:6px"><span>Stop efter (valgfri)</span><input type="date" id="tf-until" value="${esc(f.until)}"></label>
+     <small class="hint">Fx hver 1 måned eller hver 1 år. Ved måneder og år holder opgaven samme dato i måneden (31. bliver til månedens sidste dag, hvis den er kortere).</small>`:''}</div>
+   <div class="row"><button class="btn primary" data-act="task-save">Gem</button><button class="btn" data-act="task-cancel">Annullér</button>${f.id?`<button class="btn danger${del?' armed':''}" data-act="task-del">${del?'Bekræft sletning':'Slet'}</button>`:''}</div></div>`;
+}
+function ownTasksCard(){
+  const list=Object.entries(S.tasks).sort((a,b)=>(a[1].date<b[1].date?-1:1));
+  if(!list.length)return '';
+  return `<section class="card" style="max-width:820px;margin-top:18px"><h3>Egne opgaver</h3><div class="mlist" style="margin-top:6px">${list.map(([id,k])=>`<div class="mrow"><span><b>${esc(k.title)}</b> <span class="tag">${k.type==='group'?`gruppe · ${(k.steps||[]).length} opgaver`:'enkelt'}</span><br><span class="hint">${esc(fmtY(k.date))}${k.repeat?' · '+esc(repText(k.repeat).toLowerCase())+(k.until?' til '+esc(fmtY(k.until)):''):''}</span></span><button class="btn small" data-act="task-edit" data-id="${esc(id)}">Ret</button></div>`).join('')}</div></section>`;
+}
+
+const allTasks=()=>[...plantingsArr().flatMap(tasksFor),...customTasks()].sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
+function weekTasks(){const m=monday(TODAY),e=addDays(m,6);return allTasks().filter(t=>!t.done&&!t.locked&&t.d<=e&&(t.d>=m||t.kind!=='clear'))}
 function taskRow(t,showWhen=true){
-  return `<div class="task${t.done?' done':''}"><input type="checkbox" data-task="${esc(t.pid)}|${t.k}" ${t.done?'checked':''} aria-label="Udført: ${esc(t.txt)}">
-  <div><div class="t"><span class="kind k-${t.kind}">${t.lab}</span>${esc(t.txt)}</div>${t.sub?`<div class="s">${esc(t.sub)}</div>`:''}</div>
+  const chk=t.ck?`data-ctask="${esc(t.ck)}"`:`data-task="${esc(t.pid)}|${t.k}"`;
+  return `<div class="task${t.done?' done':''}"><input type="checkbox" ${chk} ${t.done?'checked':''} ${t.locked?'disabled':''} aria-label="Udført: ${esc(t.txt)}">
+  <div><div class="t"><span class="kind k-${t.kind}">${t.lab}</span>${esc(t.txt)}</div>${t.sub?`<div class="s">${esc(t.sub)}</div>`:''}${t.edit?`<button class="linkbtn" data-act="task-edit" data-id="${esc(t.edit)}">Ret</button>`:''}</div>
   ${showWhen?`<div class="when">${fmt(t.d)}<br>uge ${isoWeek(t.d)}</div>`:'<div></div>'}</div>`;
 }
 
 /* ---------- Lagring (browserens localStorage) ---------- */
 const KEY='koekkenhaven-v1';
 function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Kunne ikke gemme i browseren')}}
-function loadLocal(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){S.settings=j.settings||null;S.beds=j.beds||{};S.plantings=j.plantings||{};S.crops=j.crops||{}}}catch(e){}}
+function loadLocal(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){S.settings=j.settings||null;S.beds=j.beds||{};S.plantings=j.plantings||{};S.crops=j.crops||{};S.tasks=j.tasks||{}}}catch(e){}}
 /* ---------- Skyen (Supabase): login, flere haver og deling ---------- */
 const CFG=window.KH_CONFIG||{};
 const cloudConfigured=!!(CFG.supabaseUrl&&CFG.supabaseKey);
 const SB_SRC='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
 let mode='local',sb=null,chan=null,pending=false;
 const C={user:null,gardens:[],gid:null,role:null,offline:false,screen:'',mail:'',signup:false,busy:false,msg:'',members:[],invites:[],joinInfo:null,newName:'',loggingIn:false,pendingSelect:null};
-const COLL={bed:'beds',planting:'plantings',crop:'crops'},KINDOF={beds:'bed',plantings:'planting',crops:'crop'};
+const COLL={bed:'beds',planting:'plantings',crop:'crops',task:'tasks'},KINDOF={beds:'bed',plantings:'planting',crops:'crop',tasks:'task'};
 const canEdit=()=>mode==='local'||(C.role!=='viewer'&&!C.offline&&!!C.gid);
 const roleName=r=>({owner:'Ejer',editor:'Kan ændre',viewer:'Kun se'}[r]||r);
 const errText=e=>(e&&(e.message||e.error_description))||'Ukendt fejl';
@@ -133,7 +209,7 @@ const roMsg=()=>C.offline?'Du er offline. Prøv igen, når du har net.':'Du kan 
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
-const emptyS=()=>({settings:null,beds:{},plantings:{},crops:{}});
+const emptyS=()=>({settings:null,beds:{},plantings:{},crops:{},tasks:{}});
 
 function saveCache(){
   if(mode!=='cloud'||!C.gid)return;
@@ -285,7 +361,7 @@ async function createGarden(name,fromLocal){
     const gid=r.data;
     if(loc){
       const rows=[];
-      for(const [k,c] of [['bed','beds'],['planting','plantings'],['crop','crops']])for(const [id,data] of Object.entries(loc[c]||{}))rows.push({garden_id:gid,kind:k,id,data});
+      for(const [k,c] of [['bed','beds'],['planting','plantings'],['crop','crops'],['task','tasks']])for(const [id,data] of Object.entries(loc[c]||{}))rows.push({garden_id:gid,kind:k,id,data});
       for(let i=0;i<rows.length;i+=200){const u=await sb.from('garden_items').upsert(rows.slice(i,i+200));if(u.error)throw u.error}
     }
     await refreshGardens();C.busy=false;C.screen='';
@@ -312,11 +388,11 @@ async function loadJoinInfo(){
 }
 
 
-function backupJSON(){return JSON.stringify({app:'koekkenhaven',version:1,exported:new Date().toISOString(),settings:S.settings,beds:S.beds,plantings:S.plantings,crops:S.crops},null,1)}
+function backupJSON(){return JSON.stringify({app:'koekkenhaven',version:1,exported:new Date().toISOString(),settings:S.settings,beds:S.beds,plantings:S.plantings,crops:S.crops,tasks:S.tasks},null,1)}
 function parseBackup(text){
   const j=JSON.parse(text);
   if(!j||typeof j!=='object'||!j.beds||!j.plantings)throw new Error('Filen ligner ikke en sikkerhedskopi fra Køkkenhaven');
-  return{settings:j.settings||null,beds:j.beds||{},plantings:j.plantings||{},crops:j.crops||{}};
+  return{settings:j.settings||null,beds:j.beds||{},plantings:j.plantings||{},crops:j.crops||{},tasks:j.tasks||{}};
 }
 
 /* Rydder en gammel Todoist-token væk fra denne browser */
@@ -583,12 +659,13 @@ function viewTasks(){
   const late=all.filter(t=>t.d<m&&!t.done&&t.kind!=='clear');
   const groups={};all.filter(t=>t.d>=m).forEach(t=>{const k=monday(t.d);(groups[k]=groups[k]||[]).push(t)});
   const keys=Object.keys(groups).sort();
-  return `<div class="page-head"><div><h2>Opgaver</h2><p class="muted">Alt der skal forspires, prikles, afhærdes, udplantes og høstes, uge for uge.</p></div>
-  <label class="row" style="font-size:14px"><input type="checkbox" id="showdone" ${ui.showDone?'checked':''}> Vis udførte</label></div>
+  return `<div class="page-head"><div><h2>Opgaver</h2><p class="muted">Alt der skal forspires, prikles, afhærdes, udplantes og høstes, uge for uge. Dertil dine egne opgaver.</p></div>
+  <div class="row"><label class="row" style="font-size:14px"><input type="checkbox" id="showdone" ${ui.showDone?'checked':''}> Vis udførte</label><button class="btn primary" data-act="task-new">+ Ny opgave</button></div></div>
+  ${ui.tf?taskForm():''}
   <div class="weeks">
   ${late.length?`<section class="week late card"><h3>Overskredet <span class="mono">${late.length} opgaver</span></h3><div class="tasks">${late.map(t=>taskRow(t)).join('')}</div></section>`:''}
   ${keys.length?keys.map(k=>`<section class="week card"><h3>${k===m?'Denne uge':'Uge '+isoWeek(k)} <span class="mono">${k===m?'uge '+isoWeek(k)+' · ':''}${fmt(k)} – ${fmt(addDays(k,6))}${D(k).getFullYear()!==D(TODAY).getFullYear()?' '+D(k).getFullYear():''}</span></h3><div class="tasks">${groups[k].map(t=>taskRow(t)).join('')}</div></section>`).join(''):'<div class="card"><p class="hint">Ingen kommende opgaver. Åbn et bed og tilføj en afgrøde, så bygger appen tidsplanen.</p></div>'}
-  </div>`;
+  </div>${ownTasksCard()}`;
 }
 
 /* ----- Årsoversigt ----- */
@@ -812,8 +889,8 @@ function viewSetup(){
 }
 
 /* ---------- Actions ---------- */
-const WRITE_ACTS=new Set(['add-bed','start-add','pick-crop','choose-crop','edit-planting','after-planting','del-planting','save-planting','save-bed','del-bed','add-place','save-settings','setup-next','setup-back','setup-add-bed','setup-del-bed','setup-done','load-example','wipe','restore-ok','crop-save','crop-reset','crop-del','crop-add','toggle-move','sel-all','sel-rot','sel-free','sel-clear']);
-{const st=document.createElement('style');st.textContent=[...WRITE_ACTS].map(a=>`body.ro [data-act="${a}"]`).join(',')+',body.ro .selbtn,body.ro label[for=restore-file]{display:none!important}body.ro [data-task]{pointer-events:none;opacity:.6}';document.head.appendChild(st)}
+const WRITE_ACTS=new Set(['task-new','task-edit','task-save','task-del','tf-addstep','tf-delstep','add-bed','start-add','pick-crop','choose-crop','edit-planting','after-planting','del-planting','save-planting','save-bed','del-bed','add-place','save-settings','setup-next','setup-back','setup-add-bed','setup-del-bed','setup-done','load-example','wipe','restore-ok','crop-save','crop-reset','crop-del','crop-add','toggle-move','sel-all','sel-rot','sel-free','sel-clear']);
+{const st=document.createElement('style');st.textContent=[...WRITE_ACTS].map(a=>`body.ro [data-act="${a}"]`).join(',')+',body.ro .selbtn,body.ro label[for=restore-file]{display:none!important}body.ro [data-task],body.ro [data-ctask]{pointer-events:none;opacity:.6}';document.head.appendChild(st)}
 async function copyLink(tok){const url=location.origin+location.pathname+'#join-'+tok;try{await navigator.clipboard.writeText(url);toast('Invitationslinket er kopieret')}catch(e){ui.inviteMsg=url;render()}}
 function placeBed(w,h){
   const bs=bedsSorted();if(!bs.length)return{x:0,y:0};
@@ -876,7 +953,7 @@ function readCropForm(){
 document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-act]');if(!t)return;
   const act=t.dataset.act;
-  if(!['del-planting','del-bed','wipe','crop-del'].includes(act))ui.confirm=null;
+  if(!['del-planting','del-bed','wipe','crop-del','task-del'].includes(act))ui.confirm=null;
   if(WRITE_ACTS.has(act)&&!canEdit()){toast(roMsg());return}
   switch(act){
     case 'c-auth':await doAuth(!!C.signup);break;
@@ -897,6 +974,23 @@ document.addEventListener('click',async e=>{
     case 'c-remove':{const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',t.dataset.id);if(r.error)toast(errText(r.error));await refreshSharing();render();break}
     case 'c-leave':if(ui.confirm==='leave'){ui.confirm=null;const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',C.user.id);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');await afterLogin();ui.view='have';location.hash='#have'}else{ui.confirm='leave';render()}break;
     case 'c-delgarden':if(ui.confirm==='delgarden'){ui.confirm=null;const r=await sb.from('gardens').delete().eq('id',C.gid);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');lsDel('kh-cache-'+C.gid);await afterLogin();ui.view='have';location.hash='#have';toast('Haven er slettet')}else{ui.confirm='delgarden';render()}break;
+    case 'task-new':ui.tf=newTaskForm();render();{const el=$('#taskform');if(el)el.scrollIntoView({block:'start',behavior:'smooth'})}break;
+    case 'task-edit':if(!S.tasks[t.dataset.id])break;ui.tf=taskToForm(t.dataset.id);render();{const el=$('#taskform');if(el)el.scrollIntoView({block:'start',behavior:'smooth'})}break;
+    case 'task-cancel':ui.tf=null;ui.confirm=null;render();break;
+    case 'tf-addstep':readTF();ui.tf.steps.push({title:'',after:ui.tf.steps.length?7:0});render();break;
+    case 'tf-delstep':readTF();ui.tf.steps.splice(+t.dataset.i,1);render();break;
+    case 'task-save':{
+      const f=readTF();if(!f)break;
+      const title=(f.title||'').trim();if(!title){toast('Skriv, hvad opgaven hedder');break}
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(f.date||'')){toast('Vælg en dato');break}
+      let steps=[];
+      if(f.type==='group'){steps=(f.steps||[]).map(x=>({title:(x.title||'').trim(),after:x.after||0})).filter(x=>x.title);if(steps.length<2){toast('En gruppe skal have mindst to opgaver');break}}
+      if(f.rep&&f.until&&f.until<f.date){toast('Slutdatoen ligger før startdatoen');break}
+      const old=f.id?S.tasks[f.id]:null,id=f.id||uid();
+      const data={type:f.type,title,note:(f.note||'').trim(),date:f.date,repeat:f.rep?{n:f.n||1,unit:f.unit}:null,until:f.rep?f.until:'',done:(old&&old.done)||{},created:(old&&old.created)||Date.now()};
+      if(f.type==='group')data.steps=steps;
+      ui.tf=null;await put('tasks',id,data);toast(old?'Opgave gemt':'Opgave tilføjet');break}
+    case 'task-del':{const f=ui.tf;if(!f||!f.id)break;if(ui.confirm==='task:'+f.id){ui.confirm=null;ui.tf=null;await del('tasks',f.id);toast('Opgave slettet')}else{ui.confirm='task:'+f.id;render()}break}
     case 'geo-search':await geoSearch();break;
     case 'geo-pick':{readDraft();const x=(ui.geo&&ui.geo.list||[])[+t.dataset.i];if(x){ui.draft.location=x;ui.geo=null;ui.frost=null}render();break}
     case 'frost-calc':await frostCalc();break;
@@ -941,9 +1035,9 @@ document.addEventListener('click',async e=>{
     case 'setup-done':{await put('settings',null,{...ST(),setupDone:true},true);ui.draft=null;ui.view='have';if(location.hash!=='#have')location.hash='#have';render();break}
     case 'load-example':await loadExample();break;
     case 'backup':{try{const b=new Blob([backupJSON()],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='koekkenhaven-'+TODAY+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast('Sikkerhedskopi hentet')}catch(e){toast('Kunne ikke lave sikkerhedskopi')}break}
-    case 'restore-ok':{const d=ui.importData;ui.importData=null;if(!d)break;S.settings=d.settings;S.beds=d.beds;S.plantings=d.plantings;S.crops=d.crops;saveLocal();ui.draft=null;ui.pid=null;ui.form=null;ui.sel=null;render();toast('Haven er gendannet');break}
+    case 'restore-ok':{const d=ui.importData;ui.importData=null;if(!d)break;S.settings=d.settings;S.beds=d.beds;S.plantings=d.plantings;S.crops=d.crops;S.tasks=d.tasks||{};saveLocal();ui.draft=null;ui.pid=null;ui.form=null;ui.sel=null;render();toast('Haven er gendannet');break}
     case 'restore-cancel':ui.importData=null;render();break;
-    case 'wipe':if(ui.confirm==='wipe'){ui.confirm=null;for(const id of Object.keys(S.plantings))await del('plantings',id,true);for(const id of Object.keys(S.beds))await del('beds',id,true);for(const id of Object.keys(S.crops))await del('crops',id,true);await del('settings',null,true);ui.draft=null;ui.setupStep=1;ui.pid=ui.form=ui.sel=null;render();toast('Haven er slettet')}else{ui.confirm='wipe';render()}break;
+    case 'wipe':if(ui.confirm==='wipe'){ui.confirm=null;for(const id of Object.keys(S.tasks))await del('tasks',id,true);for(const id of Object.keys(S.plantings))await del('plantings',id,true);for(const id of Object.keys(S.beds))await del('beds',id,true);for(const id of Object.keys(S.crops))await del('crops',id,true);await del('settings',null,true);ui.draft=null;ui.setupStep=1;ui.pid=ui.form=ui.sel=null;render();toast('Haven er slettet')}else{ui.confirm='wipe';render()}break;
     case 'crop-save':{readCropForm();const c={...ui.cropDraft};c.name=(c.name||'').trim()||crop(c.id).name;c.abbr=(c.abbr||'').trim()||c.name.slice(0,2);ui.cropDraft=null;await put('crops',c.id,c);toast(c.name+' gemt');break}
     case 'crop-reset':{const id=ui.cropPage;ui.cropDraft=null;await del('crops',id);toast('Nulstillet til standard');break}
     case 'crop-del':{const id=ui.cropPage;if(ui.confirm==='crop:'+id){ui.confirm=null;ui.cropDraft=null;await del('crops',id,true);location.hash='#planter';toast('Afgrøde slettet')}else{ui.confirm='crop:'+id;render()}break}
@@ -953,6 +1047,12 @@ document.addEventListener('click',async e=>{
 
 document.addEventListener('change',async e=>{
   const t=e.target;
+  if(t.name==='tf-type'&&ui.tf){readTF();ui.tf.type=t.value;if(t.value==='group'&&ui.tf.steps.length<2)ui.tf.steps=[{title:'',after:0},{title:'',after:7}];render();return}
+  if(t.id==='tf-rep'&&ui.tf){readTF();render();return}
+  if(t.closest&&t.closest('#taskform')){readTF();return}
+  if(t.dataset.ctask){const[id,key]=t.dataset.ctask.split('~'),k=S.tasks[id];if(!k)return;const done={...(k.done||{})};
+    if(t.checked)done[key]=true;else{delete done[key];if(key.includes(':')){const[o,st]=key.split(':');for(const kk of Object.keys(done))if(kk.startsWith(o+':')&&+kk.split(':')[1]>+st)delete done[kk]}}
+    await put('tasks',id,{...k,done});return}
   if(t.id==='garden-switch'){await switchGarden(t.value);return}
   if(t.dataset.member){const r=await sb.from('garden_members').update({role:t.value}).eq('garden_id',C.gid).eq('user_id',t.dataset.member);if(r.error)toast(errText(r.error));await refreshSharing();render();return}
   if(t.id==='season'){if(t.value==='__more'){ui.extraYear=Math.max(ui.year,ui.extraYear||0,new Date().getFullYear()+2)+1;ui.year=ui.extraYear}else ui.year=+t.value;ui.viewDay=defaultViewDay(ui.year);ui.form=null;ui.sel=null;render();return}
@@ -1076,6 +1176,7 @@ function route(){
   if(h.startsWith('bed-')){const id=h.slice(4);if(ui.bedPage!==id){ui.form=null;ui.sel=null;ui.editId=null;ui.pid=null;ui.bedSetOpen=false}ui.bedPage=id;ui.view='bed';ui.move=false}
   else if(h.startsWith('plante-')){const id=h.slice(7);if(ui.cropPage!==id)ui.cropDraft=null;ui.cropPage=id;ui.view='plante'}
   else ui.view=['have','opgaver','oversigt','planter','indstillinger'].includes(h)?h:'have';
+  if(ui.view!=='opgaver'){ui.tf=null}
   if(ui.view!=='indstillinger'&&S.settings&&S.settings.setupDone){ui.draft=null;ui.geo=ui.frost=null}
   render();window.scrollTo(0,0);
   if(ui.view==='indstillinger'&&mode==='cloud'&&C.gid)refreshSharing().then(render).catch(()=>{});

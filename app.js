@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.3.1',VERSION_DATE='2026-12-19';
+const VERSION='1.4.0',VERSION_DATE='2026-12-30';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -72,6 +72,8 @@ const lastFrost=y=>`${y}-${ST().lastFrost||'05-15'}`;
 let _acSrc=null,_ac=null;
 function allCrops(){if(_ac&&_acSrc===S.crops)return _ac;const m={...DEF};for(const[id,c] of Object.entries(S.crops))m[id]={...(DEF[id]||{}),...c,id};_acSrc=S.crops;_ac=m;return m}
 function crop(id){return allCrops()[id]||{id,name:'Ukendt afgrøde',abbr:'?',fam:'oth',method:'direkte',sowW:0,out:0,gh:0,days:60,harvW:4,spacing:20}}
+const varLabel=p=>{const n=(p.vars||[]).map(v=>v.name).filter(Boolean);return n.length?n.join(', '):(p.variety||'')};
+function varMap(p){const m=new Map();(p.vars||[]).forEach((v,i)=>(v.cells||[]).forEach(k=>m.set(k,i)));return m}
 const famColor=id=>(FAM[crop(id).fam]||FAM.oth)[1];
 function textOn(hex){const n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;return (0.299*r+0.587*g+0.114*b)>150?'#1B1B1B':'#FFFFFF'}
 const bedsSorted=()=>Object.entries(S.beds).map(([id,b])=>({...b,id})).sort((a,b)=>(a.y-b.y)||(a.x-b.x));
@@ -93,7 +95,7 @@ function plantsEstimate(bed,n,c){const g=geom(bed);const area=n*g.cw*g.ch;return
 /* ---------- Tasks ---------- */
 function tasksFor(p){
   const c=crop(p.cropId),b=S.beds[p.bedId],bn=b?b.name:'slettet bed';
-  const name=c.name+(p.variety?` ‘${p.variety}’`:'');const t=[];
+  const name=c.name+(varLabel(p)?` ‘${varLabel(p)}’`:'');const t=[];
   if(p.method==='forspir'&&p.sowDate){
     t.push({k:'sow',d:p.sowDate,kind:'sow',lab:'Forspir',txt:`Forspir ${name}`,sub:[p.place,b?`til ${bn}`:''].filter(Boolean).join(' · ')});
     if(c.prikle)t.push({k:'prikle',d:(p.od&&p.od.prikle)||addDays(p.sowDate,14),kind:'care',lab:'Pleje',txt:`Prikl ${name} om i potter`,sub:'Når de første rigtige blade viser sig'});
@@ -470,14 +472,14 @@ function viewBed(){
 function renderPlan(){
   const el=$('#plan');if(!el)return;
   const single=ui.view==='bed';
-  el.className=single?(ui.selMode?'selmode':''):(ui.move?'move overview':'overview');
+  el.className=single?((ui.selMode||(ui.form&&ui.form.vars&&ui.form.paint!=null))?'selmode':''):(ui.move?'move overview':'overview');
   el.innerHTML=svgGarden(single?[{...S.beds[ui.bedPage],id:ui.bedPage}]:bedsSorted(),single);
   const ph=$('#planhint');if(ph)ph.textContent=ui.move?(lastWrapped?'Træk et bed derhen, hvor det skal stå. De andre rykker med.':'Træk bedene derhen, hvor de ligger i haven.'):lastWrapped?'Bedene er stillet op i rækker, så de fylder skærmen. Tryk på et bed for at åbne det. «Flyt bede» ændrer rækkefølgen.':'Tryk på et bed for at åbne det og plante i det.';
   const dl=$('#daylabel');
   if(dl)dl.innerHTML=`${single?'Bedet':'Haven'} d. <b>${fmtY(ui.viewDay)}</b> <span class="muted mono">· uge ${isoWeek(ui.viewDay)}</span>`;
   const lg=$('#legend');if(lg&&single){
     const ps=bedPlantings(ui.bedPage);
-    lg.innerHTML=ps.length?ps.map(p=>`<button class="chip${ui.pid===p.id?' on':''}" data-act="pick" data-pid="${esc(p.id)}"><span class="sw" style="background:${famColor(p.cropId)}"></span>${esc(crop(p.cropId).name)}${p.variety?` ‘${esc(p.variety)}’`:''} <span class="muted mono">${fmt(p.bedDate)}</span></button>`).join(''):'';
+    lg.innerHTML=ps.length?ps.map(p=>`<button class="chip${ui.pid===p.id?' on':''}" data-act="pick" data-pid="${esc(p.id)}"><span class="sw" style="background:${famColor(p.cropId)}"></span>${esc(crop(p.cropId).name)}${varLabel(p)?` ‘${esc(varLabel(p))}’`:''} <span class="muted mono">${fmt(p.bedDate)}</span></button>`).join(''):'';
   }
 }
 function bedPlantings(bedId){const y=String(ui.year);return plantingsArr().filter(p=>p.bedId===bedId&&((p.sowDate||p.bedDate).slice(0,4)<=y&&p.harvestEnd.slice(0,4)>=y)).sort((a,b)=>a.bedDate<b.bedDate?-1:1)}
@@ -516,7 +518,7 @@ function svgGarden(beds,single){
   let out=`<svg viewBox="${vb.join(' ')}" role="img" aria-label="${single?'Bed':'Haveplan med '+beds.length+' bede'}"${single?` style="max-height:${Math.round(maxH)}px"`:''}><rect class="svg-ground" x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}"/>`;
   const sw=1.5*upp;
   for(const b of beds){
-    const g=geom(b),act={},fut={};
+    const g=geom(b),act={},fut={},vmaps={},fvm=(single&&ui.form&&ui.form.vars)?varMap({vars:ui.form.vars}):null;
     for(const q of ps){if(q.bedId!==b.id||!q.cells)continue;
       if(q.bedDate<=v&&v<=q.harvestEnd)q.cells.forEach(k=>act[k]=q);
       else if(q.bedDate>v&&q.bedDate.startsWith(String(ui.year)))q.cells.forEach(k=>{if(!fut[k]||fut[k].bedDate>q.bedDate)fut[k]=q});}
@@ -531,7 +533,9 @@ function svgGarden(beds,single){
       let fill='transparent',op=1;if(a)fill=famColor(a.cropId);else if(f){fill=famColor(f.cropId);op=.26}
       out+=`<rect class="cell" data-bed="${esc(b.id)}" data-cell="${k}"${a?` data-pid="${esc(a.id)}"`:(f&&single?` data-fpid="${esc(f.id)}"`:'')} x="${x}" y="${y}" width="${g.cw}" height="${g.ch}" fill="${fill}" fill-opacity="${op}" stroke-width="${upp}"/>`;
       if(a&&cellPx>=18)out+=`<text class="abbr" x="${x+g.cw/2}" y="${y+g.ch/2}" font-size="${Math.min(g.cw,g.ch)*.36}" fill="${textOn(famColor(a.cropId))}">${esc(crop(a.cropId).abbr)}</text>`;
-      if(single&&ui.sel&&ui.sel.cells.has(k))overlay+=`<rect class="sel-box" x="${x}" y="${y}" width="${g.cw}" height="${g.ch}" stroke-width="${sw*1.4}"/>`;
+      if(a&&a.vars&&cellPx>=20){const vm=vmaps[a.id]||(vmaps[a.id]=varMap(a)),vi=vm.get(k);if(vi!==undefined)out+=`<text class="vtag" x="${x+g.cw-3*upp}" y="${y+g.ch-3*upp}" font-size="${Math.min(g.cw,g.ch)*.3}" fill="${textOn(famColor(a.cropId))}">${vi+1}</text>`}
+      if(single&&ui.sel&&ui.sel.cells.has(k)){overlay+=`<rect class="sel-box" x="${x}" y="${y}" width="${g.cw}" height="${g.ch}" stroke-width="${sw*1.4}"/>`;
+        if(fvm&&cellPx>=20){const vi=fvm.get(k);if(vi!==undefined)overlay+=`<text class="vtag form" x="${x+g.cw-3*upp}" y="${y+g.ch-3*upp}" font-size="${Math.min(g.cw,g.ch)*.34}">${vi+1}</text>`}}
       else if(single&&ui.pid&&!ui.form&&((a&&a.id===ui.pid)||(!a&&f&&f.id===ui.pid)))overlay+=`<rect class="hl-box" x="${x+sw}" y="${y+sw}" width="${g.cw-2*sw}" height="${g.ch-2*sw}" stroke-width="${sw*1.4}"/>`;
     }
     out+=overlay;
@@ -563,7 +567,7 @@ function panelOverview(){
 function panelBedDefault(){
   const id=ui.bedPage,b=S.beds[id],ps=bedPlantings(id),del=ui.confirm==='bed:'+id,np=plantingsArr().filter(p=>p.bedId===id).length;
   return `<div class="panel-sec"><h3>Afgrøder i ${ui.year}</h3>
-   ${ps.length?`<div class="pl-list">${ps.map(p=>{const c=crop(p.cropId);return `<button class="pl-item" data-act="pick" data-pid="${esc(p.id)}"><span class="sw" style="background:${famColor(p.cropId)}"></span><span><div class="t">${esc(c.name)}${p.variety?` ‘${esc(p.variety)}’`:''}</div><div class="s">${p.method==='forspir'?'Forspires '+fmt(p.sowDate)+' · ':''}I bedet ${fmt(p.bedDate)} · høst ${fmt(p.harvestStart)}–${fmt(p.harvestEnd)}</div></span>${rotation(p.bedId,p.cells||[],p.cropId,yearOf(p),p.id).length?'<span class="tag warn" title="Sædskifte: samme familie har stået her for nylig">Sædskifte</span>':`<span class="tag">${(p.cells||[]).length} f.</span>`}</button>`}).join('')}</div>`:`<p class="hint">Intet plantet i dette bed i ${ui.year} endnu.</p>`}
+   ${ps.length?`<div class="pl-list">${ps.map(p=>{const c=crop(p.cropId);return `<button class="pl-item" data-act="pick" data-pid="${esc(p.id)}"><span class="sw" style="background:${famColor(p.cropId)}"></span><span><div class="t">${esc(c.name)}${varLabel(p)?` ‘${esc(varLabel(p))}’`:''}</div><div class="s">${p.method==='forspir'?'Forspires '+fmt(p.sowDate)+' · ':''}I bedet ${fmt(p.bedDate)} · høst ${fmt(p.harvestStart)}–${fmt(p.harvestEnd)}</div></span>${rotation(p.bedId,p.cells||[],p.cropId,yearOf(p),p.id).length?'<span class="tag warn" title="Sædskifte: samme familie har stået her for nylig">Sædskifte</span>':`<span class="tag">${(p.cells||[]).length} f.</span>`}</button>`}).join('')}</div>`:`<p class="hint">Intet plantet i dette bed i ${ui.year} endnu.</p>`}
    <button class="btn primary" data-act="start-add">+ Tilføj afgrøde</button></div>
   <details class="bedset" ${ui.bedSetOpen?'open':''}><summary>Bedets opsætning</summary><div class="bedset-body">
    <label class="fld"><span>Navn</span><input id="b-name" value="${esc(b.name)}"></label>
@@ -575,7 +579,7 @@ function panelBedDefault(){
    <div class="row"><button class="btn primary" data-act="save-bed">Gem bed</button>
    <button class="btn danger${del?' armed':''}" data-act="del-bed">${del?(np?`Slet bed og ${np} ${plural(np,'plantning','plantninger')}`:'Bekræft sletning'):'Slet bed'}</button></div></div></details>`;
 }
-function newForm(){return{cropId:'',variety:'',method:'direkte',place:ST().places[0]||'',bedDate:'',sowDate:null,harvestStart:'',harvestEnd:''}}
+function newForm(){return{cropId:'',variety:'',vars:null,paint:null,method:'direkte',place:ST().places[0]||'',bedDate:'',sowDate:null,harvestStart:'',harvestEnd:''}}
 function conflicts(bedId,cells,start,end,except){
   const set=new Set(cells);return plantingsArr().filter(p=>p.id!==except&&p.bedId===bedId&&p.bedDate<=end&&start<=p.harvestEnd&&(p.cells||[]).some(k=>set.has(k)));
 }
@@ -599,6 +603,26 @@ function freeCells(b,start,end,except){
   const used=new Set();plantingsArr().forEach(p=>{if(p.id!==except&&p.bedId===b.id&&p.bedDate<=end&&start<=p.harvestEnd)(p.cells||[]).forEach(k=>used.add(k))});
   return allCells(b).filter(k=>!used.has(k));
 }
+
+/* ----- Sorter: inddel en plantning i flere sorter med samme datoer ----- */
+function varSection(f){
+  if(!f.vars)return `<div class="fld"><span>Sort (valgfri)</span><input id="f-variety" value="${esc(f.variety)}" placeholder="fx Sungold"><div><button class="btn small" data-act="var-split">Inddel i flere sorter</button></div></div>`;
+  const sel=ui.sel?ui.sel.cells:new Set(),cnt=i=>f.vars[i].cells.filter(k=>sel.has(k)).length;
+  const un=[...sel].filter(k=>!f.vars.some(v=>v.cells.includes(k))).length;
+  return `<div class="fld"><span>Sorter</span><small>Vælg en sort, og tryk eller træk hen over felterne i tegningen. Alle sorter får de samme datoer og opgaver. Tryk på den valgte sort igen for at vælge felter i stedet.</small>
+   <div class="var-list">${f.vars.map((v,i)=>`<div class="var-row${f.paint===i?' on':''}"><button class="var-brush" data-act="var-brush" data-i="${i}" aria-pressed="${f.paint===i}" title="Mal denne sort i bedet">${i+1}</button><input class="var-name" data-vi="${i}" value="${esc(v.name)}" placeholder="Sort ${i+1}" aria-label="Navn på sort ${i+1}"><span class="mono var-n">${cnt(i)} f.</span><button class="btn small" data-act="var-del" data-i="${i}" aria-label="Fjern sort ${i+1}">×</button></div>`).join('')}</div>
+   <div class="row"><button class="btn small" data-act="var-add">+ Tilføj sort</button><button class="btn small" data-act="var-even">Fordel ligeligt</button><button class="btn small${f.paint==='x'?' on':''}" data-act="var-brush" data-i="x">Uden sort</button><button class="btn small" data-act="var-off">Kun én sort</button></div>
+   ${un&&f.vars.some(v=>v.cells.length)?`<small>${un} ${plural(un,'felt','felter')} uden sort.</small>`:''}</div>`;
+}
+function paintAt(k){
+  const f=ui.form;if(!f||!f.vars||f.paint==null)return false;
+  const had=!!(ui.sel&&ui.sel.cells.has(k)),cur=f.vars.findIndex(v=>v.cells.includes(k)),target=f.paint==='x'?-1:f.paint;
+  if(cur===target&&(had||target===-1))return false;
+  if(target>=0&&!had){const s=new Set(ui.sel?ui.sel.cells:[]);s.add(k);ui.sel={bedId:ui.bedPage,cells:s}}
+  f.vars.forEach(v=>{v.cells=v.cells.filter(x=>x!==k)});
+  if(target>=0)f.vars[target].cells.push(k);
+  return true;
+}
 function panelForm(){
   const f=ui.form,b={...S.beds[ui.bedPage],id:ui.bedPage},n=ui.sel?ui.sel.cells.size:0;
   const crops=Object.values(allCrops()).sort((a,b)=>a.name.localeCompare(b.name,'da'));
@@ -607,7 +631,7 @@ function panelForm(){
   if(c){
     const conf=(f.bedDate&&n)?conflicts(b.id,[...ui.sel.cells],f.bedDate,f.harvestEnd,ui.editId):[];
     const rot=(f.bedDate&&n)?rotation(b.id,[...ui.sel.cells],f.cropId,+f.bedDate.slice(0,4),ui.editId):[];
-    body=`<label class="fld"><span>Sort (valgfri)</span><input id="f-variety" value="${esc(f.variety)}" placeholder="fx Sungold"></label>
+    body=`${varSection(f)}
     <div class="fld"><span>Metode</span><div class="seg-ctl">
       <label><input type="radio" name="f-method" value="forspir" ${f.method==='forspir'?'checked':''}>Forspires</label>
       <label><input type="radio" name="f-method" value="direkte" ${f.method==='direkte'?'checked':''}>Sås/sættes direkte</label></div></div>
@@ -646,8 +670,8 @@ function focusPanel(){
 function panelPlanting(){
   const p={...S.plantings[ui.pid],id:ui.pid},c=crop(p.cropId),b=S.beds[p.bedId];
   const ts=tasksFor(p);const del=ui.confirm==='pl:'+p.id;
-  return `<div class="panel-head"><div><h3><span class="sw" style="display:inline-block;vertical-align:-2px;margin-right:6px;background:${famColor(p.cropId)}"></span>${esc(c.name)}${p.variety?` ‘${esc(p.variety)}’`:''}</h3>
-    <p class="hint">${(p.cells||[]).length} felter${b?` · ca. ${plantsEstimate(b,(p.cells||[]).length,c)} planter`:''}</p></div><button class="x" data-act="close-panel" aria-label="Luk">×</button></div>
+  return `<div class="panel-head"><div><h3><span class="sw" style="display:inline-block;vertical-align:-2px;margin-right:6px;background:${famColor(p.cropId)}"></span>${esc(c.name)}${varLabel(p)?` ‘${esc(varLabel(p))}’`:''}</h3>
+    <p class="hint">${(p.cells||[]).length} felter${b?` · ca. ${plantsEstimate(b,(p.cells||[]).length,c)} planter`:''}</p>${(p.vars||[]).length?`<div class="var-sum">${p.vars.map((v,i)=>`<span class="var-chip"><b>${i+1}</b>${esc(v.name)} <span class="mono">${v.cells.length} f.</span></span>`).join('')}</div>`:''}</div><button class="x" data-act="close-panel" aria-label="Luk">×</button></div>
   ${(()=>{const r=rotation(p.bedId,p.cells||[],p.cropId,yearOf(p),p.id);return r.length?`<div class="warn-box">${esc(rotationText(r,p.cropId))}</div>`:''})()}
   <div class="tasks">${ts.map(t=>taskRow(t)).join('')}</div>
   <div class="row"><button class="btn small" data-act="edit-planting">Ret</button><button class="btn small" data-act="after-planting">Plant efter denne</button>
@@ -682,7 +706,7 @@ function viewGantt(){
     rows+=`<div class="g-row"><div class="g-bed"><a href="#bed-${esc(b.id)}" style="color:inherit;text-decoration:none">${esc(b.name)}</a> <span class="tag">${b.gh?'drivhus':b.w+'×'+b.h}</span></div><div class="g-bed"></div></div>`;
     if(!list.length)rows+=`<div class="g-row"><div class="g-name muted">Intet planlagt</div><div class="g-track">${today}</div></div>`;
     for(const p of list){const c=crop(p.cropId),col=famColor(p.cropId);
-      rows+=`<div class="g-row"><div class="g-name" data-act="goto" data-pid="${esc(p.id)}" title="Vis i bedet">${esc(c.name)}${p.variety?` ‘${esc(p.variety)}’`:''} <span class="muted mono" style="font-size:11px">${(p.cells||[]).length} f.</span></div>
+      rows+=`<div class="g-row"><div class="g-name" data-act="goto" data-pid="${esc(p.id)}" title="Vis i bedet">${esc(c.name)}${varLabel(p)?` ‘${esc(varLabel(p))}’`:''} <span class="muted mono" style="font-size:11px">${(p.cells||[]).length} f.</span></div>
       <div class="g-track">${p.method==='forspir'?seg('pre',p.sowDate,p.bedDate,col):''}${seg('grow',p.bedDate,p.harvestStart,col)}${seg('harv',p.harvestStart,p.harvestEnd,col)}${today}</div></div>`;}
   }
   return `<div class="page-head"><div><h2>Årsoversigt ${y}</h2><p class="muted">Hvad der står i hvert bed gennem året. Tryk på en afgrøde for at se den i bedet.</p></div></div>
@@ -748,7 +772,7 @@ function viewCrop(){
     <div class="card form-sec"><h3>Sådan bliver ${y}</h3><p class="hint">Med sidste frostnat ${fmt(lastFrost(y))}.</p>
      <div class="lbl">Friland</div><div class="preview">${prev(false)}</div>
      <div class="lbl" style="margin-top:6px">I drivhus</div><div class="preview">${prev(true)}</div></div>
-    <div class="card form-sec"><h3>Plantet</h3>${used.length?`<div class="pl-list">${used.map(p=>`<button class="pl-item" data-act="goto" data-pid="${esc(p.id)}"><span class="sw" style="background:${col}"></span><span><div class="t">${esc(S.beds[p.bedId]?S.beds[p.bedId].name:'Slettet bed')}${p.variety?` · ‘${esc(p.variety)}’`:''}</div><div class="s">${fmtY(p.bedDate)}</div></span><span class="tag">${(p.cells||[]).length} f.</span></button>`).join('')}</div>`:'<p class="hint">Ikke plantet nogen steder endnu.</p>'}</div>
+    <div class="card form-sec"><h3>Plantet</h3>${used.length?`<div class="pl-list">${used.map(p=>`<button class="pl-item" data-act="goto" data-pid="${esc(p.id)}"><span class="sw" style="background:${col}"></span><span><div class="t">${esc(S.beds[p.bedId]?S.beds[p.bedId].name:'Slettet bed')}${varLabel(p)?` · ‘${esc(varLabel(p))}’`:''}</div><div class="s">${fmtY(p.bedDate)}</div></span><span class="tag">${(p.cells||[]).length} f.</span></button>`).join('')}</div>`:'<p class="hint">Ikke plantet nogen steder endnu.</p>'}</div>
    </aside></div>`;
 }
 
@@ -890,7 +914,7 @@ function viewSetup(){
 }
 
 /* ---------- Actions ---------- */
-const WRITE_ACTS=new Set(['task-new','task-edit','task-save','task-del','tf-addstep','tf-delstep','add-bed','start-add','pick-crop','choose-crop','edit-planting','after-planting','del-planting','save-planting','save-bed','del-bed','add-place','save-settings','setup-next','setup-back','setup-add-bed','setup-del-bed','setup-done','load-example','wipe','restore-ok','crop-save','crop-reset','crop-del','crop-add','toggle-move','sel-all','sel-rot','sel-free','sel-clear']);
+const WRITE_ACTS=new Set(['var-split','var-add','var-del','var-brush','var-even','var-off','task-new','task-edit','task-save','task-del','tf-addstep','tf-delstep','add-bed','start-add','pick-crop','choose-crop','edit-planting','after-planting','del-planting','save-planting','save-bed','del-bed','add-place','save-settings','setup-next','setup-back','setup-add-bed','setup-del-bed','setup-done','load-example','wipe','restore-ok','crop-save','crop-reset','crop-del','crop-add','toggle-move','sel-all','sel-rot','sel-free','sel-clear']);
 {const st=document.createElement('style');st.textContent=[...WRITE_ACTS].map(a=>`body.ro [data-act="${a}"]`).join(',')+',body.ro .selbtn,body.ro label[for=restore-file]{display:none!important}body.ro [data-task],body.ro [data-ctask]{pointer-events:none;opacity:.6}';document.head.appendChild(st)}
 async function copyLink(tok){const url=location.origin+location.pathname+'#join-'+tok;try{await navigator.clipboard.writeText(url);toast('Invitationslinket er kopieret')}catch(e){ui.inviteMsg=url;render()}}
 function placeBed(w,h){
@@ -1006,6 +1030,16 @@ document.addEventListener('click',async e=>{
     case 'c-remove':{const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',t.dataset.id);if(r.error)toast(errText(r.error));await refreshSharing();render();break}
     case 'c-leave':if(ui.confirm==='leave'){ui.confirm=null;const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',C.user.id);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');await afterLogin();ui.view='have';location.hash='#have'}else{ui.confirm='leave';render()}break;
     case 'c-delgarden':if(ui.confirm==='delgarden'){ui.confirm=null;const r=await sb.from('gardens').delete().eq('id',C.gid);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');lsDel('kh-cache-'+C.gid);await afterLogin();ui.view='have';location.hash='#have';toast('Haven er slettet')}else{ui.confirm='delgarden';render()}break;
+    case 'var-split':{const f=ui.form;if(!f)break;f.vars=[{name:f.variety||'',cells:ui.sel?[...ui.sel.cells]:[]},{name:'',cells:[]}];f.variety='';f.paint=1;renderPlan();renderPanel();break}
+    case 'var-add':{const f=ui.form;if(!f||!f.vars)break;f.vars.push({name:'',cells:[]});f.paint=f.vars.length-1;renderPlan();renderPanel();{const i=document.querySelector('.var-row:last-child .var-name');if(i&&!matchMedia('(pointer:coarse)').matches)i.focus()}break}
+    case 'var-del':{const f=ui.form;if(!f||!f.vars)break;const i=+t.dataset.i;f.vars.splice(i,1);if(!f.vars.length){f.vars=null;f.paint=null}else if(f.paint==='x'){}else if(f.paint===i)f.paint=null;else if(typeof f.paint==='number'&&f.paint>i)f.paint--;renderPlan();renderPanel();break}
+    case 'var-brush':{const f=ui.form;if(!f||!f.vars)break;const v=t.dataset.i==='x'?'x':+t.dataset.i;f.paint=f.paint===v?null:v;renderPlan();renderPanel();break}
+    case 'var-even':{const f=ui.form;if(!f||!f.vars||!ui.sel)break;
+      const cells=[...ui.sel.cells].sort((a,b)=>{const[ac,ar]=a.split(':').map(Number),[bc,br]=b.split(':').map(Number);return ar-br||ac-bc});
+      if(!cells.length){toast('Vælg først felter i bedet');break}
+      const n=f.vars.length,base=Math.floor(cells.length/n),extra=cells.length%n;let at=0;
+      f.vars.forEach((v,i)=>{const m=base+(i<extra?1:0);v.cells=cells.slice(at,at+m);at+=m});renderPlan();renderPanel();break}
+    case 'var-off':{const f=ui.form;if(!f||!f.vars)break;f.variety=(f.vars.find(v=>v.name&&v.name.trim())||{name:''}).name.trim();f.vars=null;f.paint=null;renderPlan();renderPanel();break}
     case 'task-new':ui.tf=newTaskForm();render();{const el=$('#taskform');if(el)el.scrollIntoView({block:'start',behavior:'smooth'})}break;
     case 'task-edit':if(!S.tasks[t.dataset.id])break;ui.tf=taskToForm(t.dataset.id);render();{const el=$('#taskform');if(el)el.scrollIntoView({block:'start',behavior:'smooth'})}break;
     case 'task-cancel':ui.tf=null;ui.confirm=null;render();break;
@@ -1048,11 +1082,13 @@ document.addEventListener('click',async e=>{
     case 'save-planting':{
       const f=ui.form,sel=ui.sel;if(!f.cropId||!f.bedDate||!sel||!sel.cells.size){toast('Vælg afgrøde, dato og felter');return}
       const id=ui.editId||uid(),old=ui.editId?S.plantings[ui.editId]:null;
-      const data={bedId:ui.bedPage,cells:[...sel.cells],cropId:f.cropId,variety:f.variety||'',method:f.method,place:f.method==='forspir'?f.place:'',sowDate:f.method==='forspir'?f.sowDate:null,bedDate:f.bedDate,harvestStart:f.harvestStart,harvestEnd:f.harvestEnd<f.harvestStart?f.harvestStart:f.harvestEnd,done:(old&&old.done)||{},created:(old&&old.created)||Date.now()};
+      let vars=null;if(f.vars){vars=f.vars.map((v,i)=>({name:(v.name||'').trim()||`Sort ${i+1}`,cells:v.cells.filter(k=>sel.cells.has(k))})).filter(v=>v.cells.length);if(!vars.length)vars=null}
+      const data={bedId:ui.bedPage,cells:[...sel.cells],cropId:f.cropId,variety:vars?'':(f.variety||''),method:f.method,place:f.method==='forspir'?f.place:'',sowDate:f.method==='forspir'?f.sowDate:null,bedDate:f.bedDate,harvestStart:f.harvestStart,harvestEnd:f.harvestEnd<f.harvestStart?f.harvestStart:f.harvestEnd,done:(old&&old.done)||{},created:(old&&old.created)||Date.now()};
+      if(vars)data.vars=vars;if(old&&old.od)data.od=old.od;
       ui.lastCrop=f.cropId;ui.form=null;ui.sel=null;ui.editId=null;ui.pid=id;
       if(!(data.bedDate<=ui.viewDay&&ui.viewDay<=data.harvestEnd)&&data.bedDate.startsWith(String(ui.year)))ui.viewDay=data.bedDate;
       await put('plantings',id,data);toast(old?'Plantning opdateret':'Plantning gemt');break}
-    case 'edit-planting':{const p=S.plantings[ui.pid];ui.editId=ui.pid;ui.sel={bedId:p.bedId,cells:new Set(p.cells||[])};ui.form={cropId:p.cropId,variety:p.variety||'',method:p.method,place:p.place||'',bedDate:p.bedDate,sowDate:p.sowDate,harvestStart:p.harvestStart,harvestEnd:p.harvestEnd};renderPlan();renderPanel();break}
+    case 'edit-planting':{const p=S.plantings[ui.pid];ui.editId=ui.pid;ui.sel={bedId:p.bedId,cells:new Set(p.cells||[])};ui.form={cropId:p.cropId,variety:p.variety||'',vars:p.vars?p.vars.map(v=>({name:v.name,cells:[...v.cells]})):null,paint:null,method:p.method,place:p.place||'',bedDate:p.bedDate,sowDate:p.sowDate,harvestStart:p.harvestStart,harvestEnd:p.harvestEnd};renderPlan();renderPanel();break}
     case 'after-planting':{const p=S.plantings[ui.pid];startForm(p.cells,addDays(p.harvestEnd,1));render();break}
     case 'del-planting':if(ui.confirm==='pl:'+ui.pid){const id=ui.pid;ui.pid=null;ui.confirm=null;await del('plantings',id);toast('Plantning slettet')}else{ui.confirm='pl:'+ui.pid;renderPanel()}break;
     case 'save-bed':{const id=ui.bedPage,b=S.beds[id],kind=$('#b-kind').value;ui.bedSetOpen=true;
@@ -1115,6 +1151,7 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='day'){ui.viewDay=addDays(`${ui.year}-01-01`,+t.value);renderPlan();return}
   if(t.id==='f-variety'&&ui.form)ui.form.variety=t.value;
+  if(t.classList&&t.classList.contains('var-name')&&ui.form&&ui.form.vars){ui.form.vars[+t.dataset.vi].name=t.value;return}
   if(t.id==='crop-find'){ui.cropQ=t.value;const l=$('#crop-pick');if(l)l.innerHTML=cropPickList();return}
   if(t.id==='crop-q'){ui.q=t.value;const pos=t.selectionStart;render();const n=$('#crop-q');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}}
 });
@@ -1150,6 +1187,7 @@ document.addEventListener('pointerdown',e=>{
   }
   const cell=e.target.closest('.cell');if(!cell)return;
   const[c,r]=cell.dataset.cell.split(':').map(Number);
+  if(ui.form&&ui.form.vars&&ui.form.paint!=null){drag={type:'paint'};if(paintAt(cell.dataset.cell))renderPlan();e.preventDefault();return}
   drag={type:'sel',c0:c,r0:r,moved:false,base:ui.sel?new Set(ui.sel.cells):new Set(),pid:cell.dataset.pid||cell.dataset.fpid||null,active:!!cell.dataset.pid};
   e.preventDefault();
 });
@@ -1160,6 +1198,7 @@ document.addEventListener('pointermove',e=>{
   if(drag.type==='move'){const p=svgPt(drag.svg,e);drag.nx=Math.round((drag.ox+p.x-drag.sx)/10)*10;drag.ny=Math.round((drag.oy+p.y-drag.sy)/10)*10;drag.g.setAttribute('transform',`translate(${drag.nx},${drag.ny})`);return}
   const el=document.elementFromPoint(e.clientX,e.clientY);const cell=el&&el.closest&&el.closest('.cell');
   if(!cell)return;
+  if(drag.type==='paint'){if(paintAt(cell.dataset.cell))renderPlan();return}
   const[c,r]=cell.dataset.cell.split(':').map(Number);
   if(!drag.moved&&c===drag.c0&&r===drag.r0)return;
   drag.moved=true;if(!ui.form)startForm([]);const s=new Set(drag.base);
@@ -1170,6 +1209,7 @@ document.addEventListener('pointerup',async()=>{
   if(!drag)return;const d=drag;drag=null;
   if(d.type==='open'){if(!d.moved)openBed(d.id);return}
   if(d.type==='reorder'){if(d.nx!=null&&(Math.abs(d.nx-d.ox)+Math.abs(d.ny-d.oy)>15)){const b=S.beds[d.id];reorderBeds(d.id,d.nx+b.w/2,d.ny+b.h/2)}else render();return}
+  if(d.type==='paint'){renderPlan();renderPanel();return}
   if(d.type==='move'){if(d.nx!=null&&(d.nx!==d.ox||d.ny!==d.oy))await put('beds',d.id,{...S.beds[d.id],x:d.nx,y:d.ny});return}
   if(!d.moved){
     const k=`${d.c0}:${d.r0}`;

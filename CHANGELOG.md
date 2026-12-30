@@ -1,5 +1,8 @@
 # Ændringer
 
+## 1.4.0 · 30. dec 2026
+- Sorter: en plantning kan inddeles i flere sorter. Fyld fx hele bedet med tomater, tryk «Inddel i flere sorter», giv hver sort et navn, og tryk eller træk hen over felterne for at give dem den sort (eller «Fordel ligeligt»). Alle sorter deler datoer og opgaver. Sortens nummer vises i felterne, og sorterne står på plantningen og i opgaverne.
+
 ## 1.3.1 · 30. dec 2026
 - Ændring af sidste frost flytter ikke opgaver, der følger efter et klaret trin: er forspiringen krydset af, bliver prikling stående, og er udplantningen krydset af, bliver udtynding, høst og oprydning stående. Er et senere trin krydset af, bliver de tidligere også stående.
 

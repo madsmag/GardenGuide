@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.3.0',VERSION_DATE='2026-12-19';
+const VERSION='1.3.1',VERSION_DATE='2026-12-19';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -901,13 +901,19 @@ function placeBed(w,h){
 }
 
 /* Når sidste frost ændres: opgaver, der ikke er afkrydset, flytter med. Afkrydsede opgaver bliver stående. */
+const SHIFT_ORDER=['sow','prikle','harden','plant','thin','harvest','clear'];
 async function shiftPlantings(dl){
   if(!dl)return 0;
   let moved=0;const jobs=[];
   for(const [id,p] of Object.entries(S.plantings)){
     const before=tasksFor({...p,id}),dn=p.done||{},q={...p},od={...(p.od||{})};
     const has=new Set(before.map(t=>t.k)),old={};before.forEach(t=>old[t.k]=t.d);
-    const mv=(k,d)=>dn[k]?d:addDays(d,dl);
+    /* Bliver stående: det, der er afkrydset, det, der ligger før noget afkrydset, og det, der følger efter en klaret såning eller udplantning */
+    const fz=new Set();
+    SHIFT_ORDER.forEach((k,i)=>{if(dn[k]||SHIFT_ORDER.slice(i+1).some(x=>dn[x]))fz.add(k)});
+    if(dn.sow)fz.add('prikle');
+    if(dn.plant)['thin','harvest','clear'].forEach(k=>fz.add(k));
+    const mv=(k,d)=>fz.has(k)?d:addDays(d,dl);
     if(p.sowDate)q.sowDate=mv('sow',p.sowDate);
     q.bedDate=mv('plant',p.bedDate);
     q.harvestStart=mv('harvest',p.harvestStart);

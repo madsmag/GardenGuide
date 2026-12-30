@@ -1,5 +1,8 @@
 # Ændringer
 
+## 1.3.1 · 30. dec 2026
+- Ændring af sidste frost flytter ikke opgaver, der følger efter et klaret trin: er forspiringen krydset af, bliver prikling stående, og er udplantningen krydset af, bliver udtynding, høst og oprydning stående. Er et senere trin krydset af, bliver de tidligere også stående.
+
 ## 1.3.0 · 30. dec 2026
 - Ændrer du sidste frost, flytter alle eksisterende opgaver, der ikke er afkrydset, med lige så mange dage. Afkrydsede opgaver bliver på deres dato. Det gælder hver opgave for sig (forspiring, prikling, afhærdning, udplantning, udtynding, høst og oprydning).
 

@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.4.1',VERSION_DATE='2026-12-30';
+const VERSION='1.4.2',VERSION_DATE='2026-12-30';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -861,6 +861,7 @@ function viewSettings(){
 }
 
 /* ----- Skyen: skærme og deling ----- */
+function joinBox(){return `<div class="join-box"><label class="fld"><span>Har du fået et invitationslink?</span><input id="join-in" placeholder="Indsæt linket her" autocomplete="off" autocapitalize="off"><small>Så kommer du med i den have i stedet for at oprette en ny.</small></label><div class="row"><button class="btn primary" data-act="c-joinlink">Kom med i haven</button></div></div>`}
 function viewCloud(){
   const sc=C.screen,msg=C.msg?`<p class="warn-box" role="alert">${esc(C.msg)}</p>`:'';
   const wrap=h=>`<div class="setup"><div class="card" style="display:flex;flex-direction:column;gap:14px;max-width:480px;margin:24px auto">${h}</div></div>`;
@@ -879,8 +880,9 @@ function viewCloud(){
   if(sc==='nogarden'||sc==='newgarden'){
     const loc=sc==='nogarden'||true?readLocalData():null;
     return wrap(`<h2>${sc==='nogarden'?'Velkommen':'Ny have'}</h2>
-      <p class="hint">${sc==='nogarden'?'Du har ikke nogen have endnu. Opret en, eller bliv inviteret til en andens.':'Opret en ekstra have. Du kan invitere andre bagefter.'}</p>
-      <label class="fld"><span>Navn på haven</span><input id="ng-name" value="${esc(C.newName)}" placeholder="Min køkkenhave"></label>${msg}
+      ${joinBox()}${msg&&C.joinMsg?msg:''}
+      <hr class="sep"><p class="hint">${sc==='nogarden'?'Ellers kan du oprette din egen have.':'Opret en ekstra have. Du kan invitere andre bagefter.'}</p>
+      <label class="fld"><span>Navn på haven</span><input id="ng-name" value="${esc(C.newName)}" placeholder="Min køkkenhave"></label>${C.joinMsg?'':msg}
       <div class="row"><button class="btn primary" data-act="c-create" ${C.busy?'disabled':''}>Opret have</button>${loc?`<button class="btn" data-act="c-import" ${C.busy?'disabled':''}>Opret med haven fra denne enhed (${Object.keys(loc.beds).length} bede)</button>`:''}${sc==='newgarden'?'<button class="btn" data-act="c-cancelnew">Annullér</button>':''}</div>
       ${sc==='nogarden'?'<p class="hint"><button class="btn small" data-act="c-logout">Log ud</button></p>':''}`);
   }
@@ -1029,6 +1031,9 @@ document.addEventListener('click',async e=>{
     case 'c-cloudlogin':lsDel('kh-mode');location.reload();break;
     case 'c-retry':location.reload();break;
     case 'c-logout':{try{await sb.auth.signOut()}catch(e){}resetCloud();C.screen='login';await loadJoinInfo();render();break}
+    case 'c-joinlink':{const v=(($('#join-in')||{}).value||'').trim();const m=v.match(/join-([A-Za-z0-9_-]+)/),tok=m?m[1]:v.replace(/[^A-Za-z0-9_-]/g,'');
+      if(!tok){C.joinMsg=true;C.msg='Indsæt invitationslinket først.';render();break}
+      C.joinMsg=false;C.msg='';lsSet('kh-join',tok);await afterLogin();ui.view='have';if(location.hash!=='#have')location.hash='#have';render();break}
     case 'c-create':{const i=$('#ng-name');C.newName=i?i.value:'';await createGarden(C.newName,false);break}
     case 'c-import':{const i=$('#ng-name');C.newName=i?i.value:'';await createGarden(C.newName,true);break}
     case 'c-cancelnew':C.screen='';C.msg='';render();break;

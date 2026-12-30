@@ -1,5 +1,8 @@
 # Ændringer
 
+## 1.4.2 · 30. dec 2026
+- Invitation: Den, der åbner appen uden selve linket, kan nu indsætte invitationslinket på velkomstskærmen (og under «+ Ny have…») og komme med i haven, i stedet for kun at kunne oprette en ny.
+
 ## 1.4.1 · 30. dec 2026
 - Sorter huskes som tekst pr. afgrøde. Næste gang du planter fx tomat (også i et nyt år), vises tidligere sorter som knapper under «Brugt før», og et tryk indsætter navnet. Selve fordelingen i bedet gemmes ikke.
 

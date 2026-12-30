@@ -256,3 +256,4 @@ details.bedset[open] summary{margin-bottom:12px}
 .var-chip b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--bg);font:700 11px var(--f-mono)}
 
 .var-known{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.var-known button.var-chip{cursor:pointer;font:inherit;background:#fff}
+.join-box{display:flex;flex-direction:column;gap:10px}hr.sep{border:0;border-top:1px solid var(--line,#d8ddd3);margin:2px 0}

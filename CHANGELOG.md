@@ -1,5 +1,8 @@
 # Ændringer
 
+## 1.3.0 · 30. dec 2026
+- Ændrer du sidste frost, flytter alle eksisterende opgaver, der ikke er afkrydset, med lige så mange dage. Afkrydsede opgaver bliver på deres dato. Det gælder hver opgave for sig (forspiring, prikling, afhærdning, udplantning, udtynding, høst og oprydning).
+
 ## 1.2.1 · 30. dec 2026
 - Datoerne i plantningsformularen hænger nu sammen fremad: ændrer du forspiringsdatoen, rykker udplantning, høst og «bedet ledigt» med. Ændrer du udplantningen, rykker høsten med, men forspiringen ligger fast. Ændrer du «høst fra», rykker «bedet ledigt» med.
 - Advarsel, hvis forspiringen kommer til at ligge efter udplantningen.

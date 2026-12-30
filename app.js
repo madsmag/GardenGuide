@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.2.1',VERSION_DATE='2026-12-19';
+const VERSION='1.3.0',VERSION_DATE='2026-12-19';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -96,12 +96,12 @@ function tasksFor(p){
   const name=c.name+(p.variety?` ‘${p.variety}’`:'');const t=[];
   if(p.method==='forspir'&&p.sowDate){
     t.push({k:'sow',d:p.sowDate,kind:'sow',lab:'Forspir',txt:`Forspir ${name}`,sub:[p.place,b?`til ${bn}`:''].filter(Boolean).join(' · ')});
-    if(c.prikle)t.push({k:'prikle',d:addDays(p.sowDate,14),kind:'care',lab:'Pleje',txt:`Prikl ${name} om i potter`,sub:'Når de første rigtige blade viser sig'});
-    if(!(b&&b.gh))t.push({k:'harden',d:addDays(p.bedDate,-7),kind:'care',lab:'Pleje',txt:`Afhærd ${name}`,sub:'Ud i læ om dagen, ind om natten i en uge'});
+    if(c.prikle)t.push({k:'prikle',d:(p.od&&p.od.prikle)||addDays(p.sowDate,14),kind:'care',lab:'Pleje',txt:`Prikl ${name} om i potter`,sub:'Når de første rigtige blade viser sig'});
+    if(!(b&&b.gh))t.push({k:'harden',d:(p.od&&p.od.harden)||addDays(p.bedDate,-7),kind:'care',lab:'Pleje',txt:`Afhærd ${name}`,sub:'Ud i læ om dagen, ind om natten i en uge'});
     t.push({k:'plant',d:p.bedDate,kind:'plant',lab:'Udplant',txt:`Udplant ${name}`,sub:bn});
   }else{
     t.push({k:'plant',d:p.bedDate,kind:'sow',lab:'Så',txt:`Så ${name} direkte`,sub:bn});
-    if(c.thin)t.push({k:'thin',d:addDays(p.bedDate,21),kind:'care',lab:'Pleje',txt:`Tynd ud i ${name}`,sub:bn});
+    if(c.thin)t.push({k:'thin',d:(p.od&&p.od.thin)||addDays(p.bedDate,21),kind:'care',lab:'Pleje',txt:`Tynd ud i ${name}`,sub:bn});
   }
   t.push({k:'harvest',d:p.harvestStart,kind:'harvest',lab:'Høst',txt:`Høst af ${name} begynder`,sub:bn});
   t.push({k:'clear',d:p.harvestEnd,kind:'clear',lab:'Ryd',txt:`Ryd efter ${name}`,sub:`Felterne i ${bn} bliver ledige`});
@@ -756,7 +756,7 @@ function viewCrop(){
 function settingsFields(d){
   const all=[...new Set([...PRESET_PLACES,...(d.places||[])])];
   return `<label class="fld"><span>Havens navn</span><input id="s-name" value="${esc(d.name)}"></label>
-  <label class="fld"><span>Sidste frostnat (cirka)</span><input type="date" id="s-frost" value="${ui.year}-${d.lastFrost}"><small>I det meste af Danmark omkring midt i maj. Alle datoer regnes ud herfra. Du kan altid rette datoen selv.</small></label>
+  <label class="fld"><span>Sidste frostnat (cirka)</span><input type="date" id="s-frost" value="${ui.year}-${d.lastFrost}"><small>I det meste af Danmark omkring midt i maj. Alle datoer regnes ud herfra. Ændrer du den, flytter alle opgaver, der ikke er afkrydset, med. Afkrydsede opgaver bliver stående.</small></label>
   ${frostBox(d)}
   <div class="fld"><span>Hvor forspirer du?</span><div class="places">${all.map(p=>`<label><input type="checkbox" data-place="${esc(p)}" ${(d.places||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div>
   <div class="row" style="margin-top:4px"><input id="s-newplace" placeholder="Andet sted, fx Kælder med lys" style="flex:1"><button class="btn small" data-act="add-place">Tilføj</button></div></div>`;
@@ -899,6 +899,31 @@ function placeBed(w,h){
   if(right+60+w<=1400)return{x:right+60,y:top};
   return{x:Math.min(...bs.map(b=>b.x)),y:Math.max(...bs.map(b=>b.y+b.h))+80};
 }
+
+/* Når sidste frost ændres: opgaver, der ikke er afkrydset, flytter med. Afkrydsede opgaver bliver stående. */
+async function shiftPlantings(dl){
+  if(!dl)return 0;
+  let moved=0;const jobs=[];
+  for(const [id,p] of Object.entries(S.plantings)){
+    const before=tasksFor({...p,id}),dn=p.done||{},q={...p},od={...(p.od||{})};
+    const has=new Set(before.map(t=>t.k)),old={};before.forEach(t=>old[t.k]=t.d);
+    const mv=(k,d)=>dn[k]?d:addDays(d,dl);
+    if(p.sowDate)q.sowDate=mv('sow',p.sowDate);
+    q.bedDate=mv('plant',p.bedDate);
+    q.harvestStart=mv('harvest',p.harvestStart);
+    q.harvestEnd=mv('clear',p.harvestEnd);
+    const ov=(k,derived)=>{if(!has.has(k)){delete od[k];return}const want=mv(k,old[k]);if(want!==derived)od[k]=want;else delete od[k]};
+    ov('prikle',q.sowDate?addDays(q.sowDate,14):'');
+    ov('harden',addDays(q.bedDate,-7));
+    ov('thin',addDays(q.bedDate,21));
+    if(Object.keys(od).length)q.od=od;else delete q.od;
+    const after=tasksFor({...q,id});
+    const n=after.filter(t=>old[t.k]!==t.d).length;
+    if(n){moved+=n;jobs.push([id,q])}
+  }
+  for(let i=0;i<jobs.length;i+=10)await Promise.all(jobs.slice(i,i+10).map(([id,q])=>put('plantings',id,q,true)));
+  return moved;
+}
 function readDraft(){
   const d=ui.draft;const n=$('#s-name');if(n)d.name=n.value.trim()||'Min køkkenhave';
   const f=$('#s-frost');if(f&&f.value)d.lastFrost=f.value.slice(5);
@@ -1028,7 +1053,9 @@ document.addEventListener('click',async e=>{
       await put('beds',id,{...b,name:$('#b-name').value.trim()||b.name,w:Math.max(20,Math.round(num($('#b-w').value))),h:Math.max(20,Math.round(num($('#b-h').value))),kind,gh:kind==='drivhus',cell:num($('#b-cell').value)||30});toast('Bed gemt');break}
     case 'del-bed':{const id=ui.bedPage;ui.bedSetOpen=true;if(ui.confirm==='bed:'+id){ui.confirm=null;for(const p of plantingsArr().filter(p=>p.bedId===id))await del('plantings',p.id,true);await del('beds',id,true);location.hash='#have';toast('Bed slettet')}else{ui.confirm='bed:'+id;renderPanel()}break}
     case 'add-place':{const i=$('#s-newplace'),v=i.value.trim();if(!v)return;readDraft();ui.draft.places=[...new Set([...(ui.draft.places||[]),v])];render();break}
-    case 'save-settings':{const d=readDraft();await put('settings',null,{...d,setupDone:true});ui.draft=null;ui.geo=ui.frost=null;toast('Indstillinger gemt');break}
+    case 'save-settings':{const d=readDraft(),oldF=ST().lastFrost;await put('settings',null,{...d,setupDone:true});ui.draft=null;ui.geo=ui.frost=null;
+      let moved=0;if(oldF&&d.lastFrost&&oldF!==d.lastFrost)moved=await shiftPlantings(diffDays('2001-'+oldF,'2001-'+d.lastFrost));
+      render();toast(moved?`Indstillinger gemt. ${moved} ${plural(moved,'opgave','opgaver')} der ikke var udført, er flyttet.`:'Indstillinger gemt');break}
     case 'setup-next':{const d=readDraft();if(!d.places||!d.places.length)d.places=['Vindueskarm'];ui.setupStep=2;await put('settings',null,{...d,setupDone:false});break}
     case 'setup-back':ui.setupStep=1;ui.draft=JSON.parse(JSON.stringify(ST()));render();break;
     case 'setup-add-bed':{const n=$('#nb-name').value.trim()||('Bed '+(bedsSorted().length+1));await addBed(n,Math.max(20,Math.round(num($('#nb-w').value)||120)),Math.max(20,Math.round(num($('#nb-h').value)||300)),$('#nb-kind').value);render();break}

@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.2.0',VERSION_DATE='2026-12-19';
+const VERSION='1.2.1',VERSION_DATE='2026-12-19';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -618,6 +618,7 @@ function panelForm(){
       <label class="fld"><span>Bedet ledigt</span><input type="date" id="f-he" value="${f.harvestEnd}"></label></div>
     <div class="pick-box"><div><b>Hvor i bedet?</b> ${n?`${n} ${plural(n,'felt','felter')} valgt · ca. ${plantsEstimate(b,n,c)} planter ved ${c.spacing} cm afstand`:'Tryk eller træk hen over felterne i tegningen.'}</div>
       <div class="row"><button class="btn small" data-act="sel-all">Hele bedet</button><button class="btn small" data-act="sel-free">Kun ledige felter</button><button class="btn small" data-act="sel-rot">Sædskifte i orden</button>${n?'<button class="btn small" data-act="sel-clear">Ryd markering</button>':''}</div></div>
+    ${f.method==='forspir'&&f.sowDate&&f.bedDate&&f.sowDate>f.bedDate?'<div class="warn-box">Forspiringen ligger efter udplantningen. Ret forspiringsdatoen, hvis det ikke er meningen.</div>':''}
     ${rot.length?`<div class="warn-box">${esc(rotationText(rot,f.cropId))}</div>`:''}
     ${conf.length?`<div class="warn-box">Overlapper med ${conf.map(p=>`${esc(crop(p.cropId).name)} (${fmt(p.bedDate)}–${fmt(p.harvestEnd)})`).join(', ')} i nogle af felterne.</div>`:''}
     <p class="hint">Datoerne er regnet ud fra sidste frostnat ${fmt(lastFrost(ui.year))}${b.gh?' og at bedet står i drivhus':''}. Ret dem frit.</p>
@@ -1063,9 +1064,17 @@ document.addEventListener('change',async e=>{
   if(t.dataset.cf!==undefined||t.name==='cf-method'){readCropForm();if(t.dataset.cf!=='name'&&t.dataset.cf!=='abbr'){const y=window.scrollY;render();window.scrollTo(0,y)}return}
   const f=ui.form;if(!f)return;
   if(t.name==='f-method'){f.method=t.value;const c=crop(f.cropId);f.sowDate=f.method==='forspir'?addDays(f.bedDate,-(c.sowW||4)*7):null;if(f.method==='forspir'&&!f.place)f.place=ST().places[0]||'';renderPanel();return}
-  if(t.id==='f-bed'&&t.value){const c=crop(f.cropId);f.bedDate=t.value;if(f.method==='forspir')f.sowDate=addDays(f.bedDate,-(c.sowW||4)*7);Object.assign(f,harvestFor(c,f.bedDate));renderPanel();return}
-  if(t.id==='f-sow'&&t.value){f.sowDate=t.value;return}
-  if(t.id==='f-hs'&&t.value){f.harvestStart=t.value;if(f.harvestEnd<f.harvestStart)f.harvestEnd=f.harvestStart;renderPanel();return}
+  /* Datoerne hænger sammen fremad: forspiring -> udplantning -> høst fra -> bedet ledigt.
+     Ændrer du en dato, rykker alle de senere med lige mange dage. De tidligere ændres aldrig. */
+  if(t.id==='f-sow'&&t.value){const old=f.sowDate;f.sowDate=t.value;
+    if(old&&f.bedDate){const dl=diffDays(old,t.value);f.bedDate=addDays(f.bedDate,dl);f.harvestStart=addDays(f.harvestStart,dl);f.harvestEnd=addDays(f.harvestEnd,dl)}
+    else{const c=crop(f.cropId);f.bedDate=addDays(f.sowDate,(c.sowW||4)*7);Object.assign(f,harvestFor(c,f.bedDate))}
+    renderPanel();return}
+  if(t.id==='f-bed'&&t.value){const old=f.bedDate;f.bedDate=t.value;
+    if(old&&f.harvestStart){const dl=diffDays(old,t.value);f.harvestStart=addDays(f.harvestStart,dl);f.harvestEnd=addDays(f.harvestEnd,dl)}
+    else Object.assign(f,harvestFor(crop(f.cropId),f.bedDate));
+    renderPanel();return}
+  if(t.id==='f-hs'&&t.value){const old=f.harvestStart;f.harvestStart=t.value;if(old&&f.harvestEnd)f.harvestEnd=addDays(f.harvestEnd,diffDays(old,t.value));if(f.harvestEnd<f.harvestStart)f.harvestEnd=f.harvestStart;renderPanel();return}
   if(t.id==='f-he'&&t.value){f.harvestEnd=t.value;renderPanel();return}
   if(t.id==='f-place'){f.place=t.value;return}
 });

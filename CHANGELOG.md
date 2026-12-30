@@ -1,5 +1,8 @@
 # Ændringer
 
+## 1.4.1 · 30. dec 2026
+- Sorter huskes som tekst pr. afgrøde. Næste gang du planter fx tomat (også i et nyt år), vises tidligere sorter som knapper under «Brugt før», og et tryk indsætter navnet. Selve fordelingen i bedet gemmes ikke.
+
 ## 1.4.0 · 30. dec 2026
 - Sorter: en plantning kan inddeles i flere sorter. Fyld fx hele bedet med tomater, tryk «Inddel i flere sorter», giv hver sort et navn, og tryk eller træk hen over felterne for at give dem den sort (eller «Fordel ligeligt»). Alle sorter deler datoer og opgaver. Sortens nummer vises i felterne, og sorterne står på plantningen og i opgaverne.
 

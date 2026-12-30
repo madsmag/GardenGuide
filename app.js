@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.4.0',VERSION_DATE='2026-12-30';
+const VERSION='1.4.1',VERSION_DATE='2026-12-30';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -605,12 +605,23 @@ function freeCells(b,start,end,except){
 }
 
 /* ----- Sorter: inddel en plantning i flere sorter med samme datoer ----- */
+function knownVars(cropId){
+  const set=new Set(((ST().varNames||{})[cropId])||[]);
+  plantingsArr().filter(p=>p.cropId===cropId).forEach(p=>{if(p.variety)set.add(p.variety);(p.vars||[]).forEach(v=>{if(v.name&&!/^Sort \d+$/.test(v.name))set.add(v.name)})});
+  return [...set].sort((a,b)=>a.localeCompare(b,'da'));
+}
+function varChips(f){
+  const used=new Set([f.variety,...(f.vars||[]).map(v=>v.name)].map(x=>(x||'').trim()));
+  const l=knownVars(f.cropId).filter(n=>!used.has(n));
+  return l.length?`<div class="var-known"><small>Brugt før:</small> ${l.map(n=>`<button class="var-chip" type="button" data-act="var-pick" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:'';
+}
 function varSection(f){
-  if(!f.vars)return `<div class="fld"><span>Sort (valgfri)</span><input id="f-variety" value="${esc(f.variety)}" placeholder="fx Sungold"><div><button class="btn small" data-act="var-split">Inddel i flere sorter</button></div></div>`;
+  if(!f.vars)return `<div class="fld"><span>Sort (valgfri)</span><input id="f-variety" value="${esc(f.variety)}" placeholder="fx Sungold">${varChips(f)}<div><button class="btn small" data-act="var-split">Inddel i flere sorter</button></div></div>`;
   const sel=ui.sel?ui.sel.cells:new Set(),cnt=i=>f.vars[i].cells.filter(k=>sel.has(k)).length;
   const un=[...sel].filter(k=>!f.vars.some(v=>v.cells.includes(k))).length;
   return `<div class="fld"><span>Sorter</span><small>Vælg en sort, og tryk eller træk hen over felterne i tegningen. Alle sorter får de samme datoer og opgaver. Tryk på den valgte sort igen for at vælge felter i stedet.</small>
    <div class="var-list">${f.vars.map((v,i)=>`<div class="var-row${f.paint===i?' on':''}"><button class="var-brush" data-act="var-brush" data-i="${i}" aria-pressed="${f.paint===i}" title="Mal denne sort i bedet">${i+1}</button><input class="var-name" data-vi="${i}" value="${esc(v.name)}" placeholder="Sort ${i+1}" aria-label="Navn på sort ${i+1}"><span class="mono var-n">${cnt(i)} f.</span><button class="btn small" data-act="var-del" data-i="${i}" aria-label="Fjern sort ${i+1}">×</button></div>`).join('')}</div>
+   ${varChips(f)}
    <div class="row"><button class="btn small" data-act="var-add">+ Tilføj sort</button><button class="btn small" data-act="var-even">Fordel ligeligt</button><button class="btn small${f.paint==='x'?' on':''}" data-act="var-brush" data-i="x">Uden sort</button><button class="btn small" data-act="var-off">Kun én sort</button></div>
    ${un&&f.vars.some(v=>v.cells.length)?`<small>${un} ${plural(un,'felt','felter')} uden sort.</small>`:''}</div>`;
 }
@@ -914,7 +925,7 @@ function viewSetup(){
 }
 
 /* ---------- Actions ---------- */
-const WRITE_ACTS=new Set(['var-split','var-add','var-del','var-brush','var-even','var-off','task-new','task-edit','task-save','task-del','tf-addstep','tf-delstep','add-bed','start-add','pick-crop','choose-crop','edit-planting','after-planting','del-planting','save-planting','save-bed','del-bed','add-place','save-settings','setup-next','setup-back','setup-add-bed','setup-del-bed','setup-done','load-example','wipe','restore-ok','crop-save','crop-reset','crop-del','crop-add','toggle-move','sel-all','sel-rot','sel-free','sel-clear']);
+const WRITE_ACTS=new Set(['var-pick','var-split','var-add','var-del','var-brush','var-even','var-off','task-new','task-edit','task-save','task-del','tf-addstep','tf-delstep','add-bed','start-add','pick-crop','choose-crop','edit-planting','after-planting','del-planting','save-planting','save-bed','del-bed','add-place','save-settings','setup-next','setup-back','setup-add-bed','setup-del-bed','setup-done','load-example','wipe','restore-ok','crop-save','crop-reset','crop-del','crop-add','toggle-move','sel-all','sel-rot','sel-free','sel-clear']);
 {const st=document.createElement('style');st.textContent=[...WRITE_ACTS].map(a=>`body.ro [data-act="${a}"]`).join(',')+',body.ro .selbtn,body.ro label[for=restore-file]{display:none!important}body.ro [data-task],body.ro [data-ctask]{pointer-events:none;opacity:.6}';document.head.appendChild(st)}
 async function copyLink(tok){const url=location.origin+location.pathname+'#join-'+tok;try{await navigator.clipboard.writeText(url);toast('Invitationslinket er kopieret')}catch(e){ui.inviteMsg=url;render()}}
 function placeBed(w,h){
@@ -1030,6 +1041,9 @@ document.addEventListener('click',async e=>{
     case 'c-remove':{const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',t.dataset.id);if(r.error)toast(errText(r.error));await refreshSharing();render();break}
     case 'c-leave':if(ui.confirm==='leave'){ui.confirm=null;const r=await sb.from('garden_members').delete().eq('garden_id',C.gid).eq('user_id',C.user.id);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');await afterLogin();ui.view='have';location.hash='#have'}else{ui.confirm='leave';render()}break;
     case 'c-delgarden':if(ui.confirm==='delgarden'){ui.confirm=null;const r=await sb.from('gardens').delete().eq('id',C.gid);if(r.error){toast(errText(r.error));break}lsDel('kh-garden');lsDel('kh-cache-'+C.gid);await afterLogin();ui.view='have';location.hash='#have';toast('Haven er slettet')}else{ui.confirm='delgarden';render()}break;
+    case 'var-pick':{const f=ui.form;if(!f)break;const n=t.dataset.n;
+      if(!f.vars)f.variety=n;else{const e=f.vars.find(v=>!(v.name||'').trim());if(e)e.name=n;else f.vars.push({name:n,cells:[]})}
+      renderPlan();renderPanel();break}
     case 'var-split':{const f=ui.form;if(!f)break;f.vars=[{name:f.variety||'',cells:ui.sel?[...ui.sel.cells]:[]},{name:'',cells:[]}];f.variety='';f.paint=1;renderPlan();renderPanel();break}
     case 'var-add':{const f=ui.form;if(!f||!f.vars)break;f.vars.push({name:'',cells:[]});f.paint=f.vars.length-1;renderPlan();renderPanel();{const i=document.querySelector('.var-row:last-child .var-name');if(i&&!matchMedia('(pointer:coarse)').matches)i.focus()}break}
     case 'var-del':{const f=ui.form;if(!f||!f.vars)break;const i=+t.dataset.i;f.vars.splice(i,1);if(!f.vars.length){f.vars=null;f.paint=null}else if(f.paint==='x'){}else if(f.paint===i)f.paint=null;else if(typeof f.paint==='number'&&f.paint>i)f.paint--;renderPlan();renderPanel();break}
@@ -1087,6 +1101,9 @@ document.addEventListener('click',async e=>{
       if(vars)data.vars=vars;if(old&&old.od)data.od=old.od;
       ui.lastCrop=f.cropId;ui.form=null;ui.sel=null;ui.editId=null;ui.pid=id;
       if(!(data.bedDate<=ui.viewDay&&ui.viewDay<=data.harvestEnd)&&data.bedDate.startsWith(String(ui.year)))ui.viewDay=data.bedDate;
+      {const names=vars?vars.map(v=>v.name).filter(n=>!/^Sort \d+$/.test(n)):(data.variety?[data.variety]:[]);
+       const vn={...(ST().varNames||{})},cur=new Set(vn[data.cropId]||[]);names.forEach(n=>cur.add(n));
+       if(names.length&&cur.size!==(vn[data.cropId]||[]).length){vn[data.cropId]=[...cur];await put('settings',null,{...ST(),varNames:vn},true)}}
       await put('plantings',id,data);toast(old?'Plantning opdateret':'Plantning gemt');break}
     case 'edit-planting':{const p=S.plantings[ui.pid];ui.editId=ui.pid;ui.sel={bedId:p.bedId,cells:new Set(p.cells||[])};ui.form={cropId:p.cropId,variety:p.variety||'',vars:p.vars?p.vars.map(v=>({name:v.name,cells:[...v.cells]})):null,paint:null,method:p.method,place:p.place||'',bedDate:p.bedDate,sowDate:p.sowDate,harvestStart:p.harvestStart,harvestEnd:p.harvestEnd};renderPlan();renderPanel();break}
     case 'after-planting':{const p=S.plantings[ui.pid];startForm(p.cells,addDays(p.harvestEnd,1));render();break}
@@ -1095,7 +1112,7 @@ document.addEventListener('click',async e=>{
       await put('beds',id,{...b,name:$('#b-name').value.trim()||b.name,w:Math.max(20,Math.round(num($('#b-w').value))),h:Math.max(20,Math.round(num($('#b-h').value))),kind,gh:kind==='drivhus',cell:num($('#b-cell').value)||30});toast('Bed gemt');break}
     case 'del-bed':{const id=ui.bedPage;ui.bedSetOpen=true;if(ui.confirm==='bed:'+id){ui.confirm=null;for(const p of plantingsArr().filter(p=>p.bedId===id))await del('plantings',p.id,true);await del('beds',id,true);location.hash='#have';toast('Bed slettet')}else{ui.confirm='bed:'+id;renderPanel()}break}
     case 'add-place':{const i=$('#s-newplace'),v=i.value.trim();if(!v)return;readDraft();ui.draft.places=[...new Set([...(ui.draft.places||[]),v])];render();break}
-    case 'save-settings':{const d=readDraft(),oldF=ST().lastFrost;await put('settings',null,{...d,setupDone:true});ui.draft=null;ui.geo=ui.frost=null;
+    case 'save-settings':{const d=readDraft(),oldF=ST().lastFrost;await put('settings',null,{...d,varNames:ST().varNames||d.varNames,setupDone:true});ui.draft=null;ui.geo=ui.frost=null;
       let moved=0;if(oldF&&d.lastFrost&&oldF!==d.lastFrost)moved=await shiftPlantings(diffDays('2001-'+oldF,'2001-'+d.lastFrost));
       render();toast(moved?`Indstillinger gemt. ${moved} ${plural(moved,'opgave','opgaver')} der ikke var udført, er flyttet.`:'Indstillinger gemt');break}
     case 'setup-next':{const d=readDraft();if(!d.places||!d.places.length)d.places=['Vindueskarm'];ui.setupStep=2;await put('settings',null,{...d,setupDone:false});break}

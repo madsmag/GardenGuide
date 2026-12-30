@@ -254,3 +254,5 @@ details.bedset[open] summary{margin-bottom:12px}
 .var-sum{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .var-chip{display:inline-flex;gap:6px;align-items:center;font-size:13px;padding:2px 9px 2px 3px;border:1px solid var(--line);border-radius:999px}
 .var-chip b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--bg);font:700 11px var(--f-mono)}
+
+.var-known{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.var-known button.var-chip{cursor:pointer;font:inherit;background:#fff}

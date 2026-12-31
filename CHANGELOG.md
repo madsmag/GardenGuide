@@ -1,5 +1,8 @@
 # Ændringer
 
+## 1.4.4 · 31. dec 2026
+- Haveplanen zoomer automatisk, så bedene fylder skærmens bredde, som du har sat dem op. Er haven meget høj, begrænses zoomen, så hele planen kan ses uden at scrolle langt.
+
 ## 1.4.3 · 31. dec 2026
 - Haveplanen stiller ikke længere bedene op i rækker af sig selv. Bedene vises præcis, hvor du har placeret dem, også på en smal skærm, og «Flyt bede» flytter kun det bed, du trækker i. Nye bede lægges stadig ved siden af de andre, men kan flyttes frit.
 

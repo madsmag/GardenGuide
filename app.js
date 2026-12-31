@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.4.2',VERSION_DATE='2026-12-30';
+const VERSION='1.4.3',VERSION_DATE='2026-12-30';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -484,25 +484,14 @@ function renderPlan(){
 }
 function bedPlantings(bedId){const y=String(ui.year);return plantingsArr().filter(p=>p.bedId===bedId&&((p.sowDate||p.bedDate).slice(0,4)<=y&&p.harvestEnd.slice(0,4)>=y)).sort((a,b)=>a.bedDate<b.bedDate?-1:1)}
 let lastWrapped=false,lastPos={};
-/* Når bedene ligger så spredt, at de bliver for små på skærmen, stilles de op i rækker til visningen */
-function overviewLayout(beds,cw){
-  const stored={};beds.forEach(b=>stored[b.id]={x:b.x,y:b.y});
-  const W=Math.max(...beds.map(b=>b.x+b.w))-Math.min(...beds.map(b=>b.x));
-  if(cw/W>=0.65)return{pos:stored,wrapped:false};
-  const R=Math.max(Math.max(...beds.map(b=>b.w)),cw/0.65),pos={};
-  let x=0,y=0,rowH=0;
-  for(const b of beds){
-    if(x>0&&x+b.w>R){x=0;y+=rowH+80;rowH=0}
-    pos[b.id]={x,y};x+=b.w+50;rowH=Math.max(rowH,b.h);
-  }
-  return{pos,wrapped:true};
-}
+/* Bedene vises præcis, hvor du har placeret dem (ingen automatisk rækkefølge) */
+function overviewLayout(beds){const pos={};beds.forEach(b=>pos[b.id]={x:b.x,y:b.y});return{pos,wrapped:false}}
 function svgGarden(beds,single){
   if(!beds.length)return `<div class="empty"><h3>Ingen bede endnu</h3><p class="hint">Tilføj dine bede med de rigtige mål, så tegner appen haven i målestok.</p><button class="btn primary" data-act="add-bed">Tilføj dit første bed</button></div>`;
   const el=$('#plan'),cw=(el&&el.clientWidth)||640;
   let P,vb,upp,maxH=0;
   if(single){P={};beds.forEach(b=>P[b.id]={x:0,y:0})}
-  else{const L=overviewLayout(beds,cw);P=L.pos;lastWrapped=L.wrapped;lastPos=P}
+  else{const L=overviewLayout(beds);P=L.pos;lastWrapped=L.wrapped;lastPos=P}
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   beds.forEach(b=>{const q=P[b.id];x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x+b.w);y1=Math.max(y1,q.y+b.h)});
   const W=x1-x0,H=y1-y0;
@@ -1184,26 +1173,13 @@ document.addEventListener('toggle',e=>{if(e.target.classList&&e.target.classList
 
 /* ---------- Pointer: vælg felter / flyt bede / åbn bed ---------- */
 let drag=null;
-/* Flyt et bed i rækkefølgen: sæt det ind ved det nærmeste bed, og læg bedene i rækker igen */
-function reorderBeds(id,cx,cy){
-  const order=bedsSorted().map(b=>b.id).filter(i=>i!==id);
-  let best=null,bd=Infinity;
-  for(const i of order){const b=S.beds[i],q=lastPos[i];if(!q)continue;const d=(q.x+b.w/2-cx)**2+(q.y+b.h/2-cy)**2;if(d<bd){bd=d;best=i}}
-  let idx=best?order.indexOf(best):0;
-  if(best&&cx>=lastPos[best].x+S.beds[best].w/2)idx++;
-  order.splice(idx,0,id);
-  let x=0,y=0,rowH=0;const nb={...S.beds};
-  for(const bid of order){const b=S.beds[bid];if(x>0&&x+b.w>1400){x=0;y+=rowH+80;rowH=0}nb[bid]={...b,x,y};x+=b.w+60;rowH=Math.max(rowH,b.h)}
-  S.beds=nb;saveLocal();render();
-}
 function svgPt(svg,e){const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;return pt.matrixTransform(svg.getScreenCTM().inverse())}
 document.addEventListener('pointerdown',e=>{
   const svg=e.target.closest&&e.target.closest('#plan svg');if(!svg||e.button>0)return;
   if(ui.view==='have'){
     const g=e.target.closest('.bed');if(!g)return;const id=g.dataset.bed;
     if(ui.move){const b=S.beds[id],p=svgPt(svg,e);
-      if(lastWrapped&&lastPos[id]){drag={type:'reorder',id,ox:lastPos[id].x,oy:lastPos[id].y,sx:p.x,sy:p.y,g,svg};g.classList.add('dragging')}
-      else drag={type:'move',id,ox:b.x,oy:b.y,sx:p.x,sy:p.y,g,svg};
+      drag={type:'move',id,ox:b.x,oy:b.y,sx:p.x,sy:p.y,g,svg};
       e.preventDefault();return}
     drag={type:'open',id,cx:e.clientX,cy:e.clientY};return;
   }
@@ -1216,7 +1192,6 @@ document.addEventListener('pointerdown',e=>{
 document.addEventListener('pointermove',e=>{
   if(!drag)return;
   if(drag.type==='open'){if(Math.abs(e.clientX-drag.cx)+Math.abs(e.clientY-drag.cy)>12)drag.moved=true;return}
-  if(drag.type==='reorder'){const p=svgPt(drag.svg,e);drag.nx=drag.ox+p.x-drag.sx;drag.ny=drag.oy+p.y-drag.sy;drag.g.setAttribute('transform',`translate(${drag.nx},${drag.ny})`);return}
   if(drag.type==='move'){const p=svgPt(drag.svg,e);drag.nx=Math.round((drag.ox+p.x-drag.sx)/10)*10;drag.ny=Math.round((drag.oy+p.y-drag.sy)/10)*10;drag.g.setAttribute('transform',`translate(${drag.nx},${drag.ny})`);return}
   const el=document.elementFromPoint(e.clientX,e.clientY);const cell=el&&el.closest&&el.closest('.cell');
   if(!cell)return;
@@ -1230,7 +1205,6 @@ document.addEventListener('pointermove',e=>{
 document.addEventListener('pointerup',async()=>{
   if(!drag)return;const d=drag;drag=null;
   if(d.type==='open'){if(!d.moved)openBed(d.id);return}
-  if(d.type==='reorder'){if(d.nx!=null&&(Math.abs(d.nx-d.ox)+Math.abs(d.ny-d.oy)>15)){const b=S.beds[d.id];reorderBeds(d.id,d.nx+b.w/2,d.ny+b.h/2)}else render();return}
   if(d.type==='paint'){renderPlan();renderPanel();return}
   if(d.type==='move'){if(d.nx!=null&&(d.nx!==d.ox||d.ny!==d.oy))await put('beds',d.id,{...S.beds[d.id],x:d.nx,y:d.ny});return}
   if(!d.moved){

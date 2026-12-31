@@ -1,5 +1,8 @@
 # Ændringer
 
+## 1.4.3 · 31. dec 2026
+- Haveplanen stiller ikke længere bedene op i rækker af sig selv. Bedene vises præcis, hvor du har placeret dem, også på en smal skærm, og «Flyt bede» flytter kun det bed, du trækker i. Nye bede lægges stadig ved siden af de andre, men kan flyttes frit.
+
 ## 1.4.2 · 30. dec 2026
 - Invitation: Den, der åbner appen uden selve linket, kan nu indsætte invitationslinket på velkomstskærmen (og under «+ Ny have…») og komme med i haven, i stedet for kun at kunne oprette en ny.
 

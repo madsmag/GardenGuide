@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 /* Appens version. Hæves ved hver udgivelse og noteres i CHANGELOG.md */
-const VERSION='1.4.4',VERSION_DATE='2026-12-30';
+const VERSION='1.4.5',VERSION_DATE='2026-12-30';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -500,8 +500,8 @@ function svgGarden(beds,single){
     const upp0=Math.max((W+80)/cw,(H+120)/maxH),pd=22*upp0;
     vb=[x0-pd*.7,y0-pd*.7,W+pd*1.4,H+pd*1.4];upp=Math.max(vb[2]/cw,vb[3]/maxH);
   }else{
-    /* Zoom, så bedene fylder skærmens bredde (men højst ca. 80 % af skærmens højde) */
-    const hMax=Math.max(320,innerHeight*0.8),u0=Math.max(W/Math.max(200,cw-24),(H+40)/hMax),pd=12*u0;
+    /* Zoom, så bedene altid fylder hele bredden (haven kan så blive højere end skærmen) */
+    const u0=W/Math.max(200,cw-24),pd=12*u0;
     vb=[x0-(cw*u0-W)/2,y0-28*u0,cw*u0,H+28*u0+pd];upp=vb[2]/cw;
   }
   const v=ui.viewDay,ps=plantingsArr();
